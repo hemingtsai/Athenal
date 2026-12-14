@@ -14,6 +14,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var isSidebarVisible = true
     private var isPresentingAlert = false
     private var mouseMonitor: Any?
+    private var settingsController: SettingsWindowController?
+    private lazy var paletteController = CommandPaletteController()
+    private var appliedKeybindings: [String: AthenalKeyCombo]?
 
     private struct LayoutSignature: Equatable {
         let tabID: UUID?
@@ -53,6 +56,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         model.onChange = { [weak self] in self?.modelDidChange() }
         model.onError = { [weak self] message in self?.presentError(message) }
         modelDidChange()
+        applyKeybindingsIfNeeded(force: true)
     }
 
     @available(*, unavailable)
@@ -100,6 +104,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         createNewSession(in: nil)
     }
 
+    @objc func newSessionWithProfileAction(_ sender: Any?) {
+        presentProfileChooser()
+    }
+
     @objc func toggleSidebarAction(_ sender: Any?) {
         toggleSidebar()
     }
@@ -116,6 +124,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func newWorkspaceAction(_ sender: Any?) {
         promptForNewWorkspace()
+    }
+
+    @objc func showSettingsAction(_ sender: Any?) {
+        if settingsController == nil {
+            settingsController = SettingsWindowController(model: model)
+        }
+        settingsController?.showWindow(sender)
+    }
+
+    @objc func commandPaletteAction(_ sender: Any?) {
+        presentCommandPalette()
+    }
+
+    @objc func quickOpenAction(_ sender: Any?) {
+        presentQuickOpen()
     }
 
     @objc func splitRightAction(_ sender: Any?) {
@@ -164,6 +187,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         )
         window?.title = "Athenal — \(workspace?.name ?? "Workspace")"
 
+        applyKeybindingsIfNeeded(force: false)
         syncLayout()
         updateSidebar()
         updateStatusBar()
@@ -340,6 +364,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    private func applyKeybindingsIfNeeded(force: Bool) {
+        let current = model.settings.keybindings
+        guard force || current != appliedKeybindings else { return }
+        appliedKeybindings = current
+        (NSApp.delegate as? AppDelegate)?.installMainMenu(settings: model.settings)
+    }
+
     private func installMouseMonitor() {
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
             MainActor.assumeIsolated {
@@ -370,6 +401,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             NSEvent.removeMonitor(mouseMonitor)
             self.mouseMonitor = nil
         }
+        paletteController.closePalette()
+        settingsController?.close()
+        settingsController = nil
     }
 
     private enum FocusDirection {
@@ -415,7 +449,138 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    // MARK: - Command palette
+
+    private func presentCommandPalette() {
+        guard let window else { return }
+        let settings = model.settings
+        var items: [PaletteItem] = []
+        for definition in AthenalCommands.all where definition.id != .commandPalette && definition.id != .quickOpen {
+            let combo = AthenalCommands.binding(for: definition.id, in: settings)
+            items.append(PaletteItem(
+                title: definition.title,
+                detail: combo.isUnbound ? "" : combo.display,
+                keywords: definition.group,
+                perform: commandAction(for: definition.id),
+            ))
+        }
+        paletteController.present(items: items, placeholder: "Type a command", parent: window)
+    }
+
+    private func presentQuickOpen() {
+        guard let window else { return }
+        var items: [PaletteItem] = []
+        let workspaces = model.workspaces.sorted { $0.sortOrder < $1.sortOrder }
+        for workspace in workspaces {
+            items.append(PaletteItem(
+                title: workspace.name,
+                detail: "Workspace",
+                keywords: "workspace",
+                perform: { [weak self] in self?.model.selectWorkspace(workspace.id) },
+            ))
+            for sessionID in workspace.sessionIDs {
+                guard let summary = model.session(sessionID) else { continue }
+                let cwd = (summary.cwd as NSString).abbreviatingWithTildeInPath
+                items.append(PaletteItem(
+                    title: summary.title,
+                    detail: "\(workspace.name) · \(cwd)",
+                    keywords: "session",
+                    perform: { [weak self] in self?.model.openSession(sessionID) },
+                ))
+            }
+        }
+        paletteController.present(
+            items: items,
+            placeholder: "Jump to workspace or session",
+            parent: window,
+        )
+    }
+
+    private func commandAction(for command: AthenalCommandID) -> () -> Void {
+        { [weak self] in
+            guard let self else { return }
+            switch command {
+            case .newSession:
+                self.createNewSession(in: nil)
+            case .newSessionWithProfile:
+                self.presentProfileChooser()
+            case .newWorkspace:
+                self.promptForNewWorkspace()
+            case .closeView:
+                self.model.closeActivePane()
+            case .closeTab:
+                self.closeTabAction(nil)
+            case .toggleSidebar:
+                self.toggleSidebar()
+            case .splitRight:
+                self.splitActivePane(axis: .horizontal)
+            case .splitDown:
+                self.splitActivePane(axis: .vertical)
+            case .mirrorRight:
+                self.model.mirrorActivePane(axis: .horizontal)
+            case .mirrorDown:
+                self.model.mirrorActivePane(axis: .vertical)
+            case .focusLeft:
+                self.focusPane(in: .left)
+            case .focusRight:
+                self.focusPane(in: .right)
+            case .focusUp:
+                self.focusPane(in: .up)
+            case .focusDown:
+                self.focusPane(in: .down)
+            case .commandPalette:
+                self.presentCommandPalette()
+            case .quickOpen:
+                self.presentQuickOpen()
+            case .showSettings:
+                self.showSettingsAction(nil)
+            }
+        }
+    }
+
     // MARK: - Actions
+
+    private func presentProfileChooser() {
+        guard let window else { return }
+        let profiles = model.profiles
+        guard !profiles.isEmpty else { return }
+
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+        for profile in profiles {
+            let title = profile.isDefault && profile.name.lowercased() != "default"
+                ? "\(profile.name) (Default)"
+                : profile.name
+            popup.addItem(withTitle: title)
+            popup.lastItem?.representedObject = profile.id.uuidString
+        }
+        let defaultID = model.defaultProfile.id.uuidString
+        for (index, item) in popup.itemArray.enumerated()
+        where (item.representedObject as? String) == defaultID {
+            popup.selectItem(at: index)
+            break
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "New Session"
+        alert.informativeText = "Choose a local profile for the new session."
+        alert.accessoryView = popup
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn,
+                  let raw = popup.selectedItem?.representedObject as? String,
+                  let profileID = UUID(uuidString: raw)
+            else { return }
+            Task { @MainActor [weak self] in
+                do {
+                    try await self?.model.createSession(profileID: profileID)
+                } catch {
+                    self?.presentError(error.localizedDescription)
+                }
+            }
+        }
+    }
 
     private func createNewSession(in workspaceID: UUID?) {
         Task { @MainActor [weak self] in

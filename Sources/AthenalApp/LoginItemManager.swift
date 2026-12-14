@@ -13,6 +13,10 @@ enum LoginItemManager {
         service.status == .enabled
     }
 
+    static var requiresApproval: Bool {
+        service.status == .requiresApproval
+    }
+
     /// Registration is on by default; macOS may still require the user to
     /// approve the background item in System Settings. We only attempt this
     /// automatically once so an explicit opt-out is respected.
@@ -31,6 +35,10 @@ enum LoginItemManager {
         } catch {
             NSLog("Athenal: could not register the background login item (status \(service.status.rawValue)): \(error.localizedDescription)")
         }
+    }
+
+    static func openLoginItemsSettings() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 
     static func setEnabled(_ enabled: Bool) throws {

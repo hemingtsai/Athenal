@@ -10,6 +10,7 @@ private final class HostSession: @unchecked Sendable {
     let id: String
     let shell: String
     let arguments: [String]
+    let profileID: String?
     let createdAt: Date
     let pty: PTYProcess
     var cwd: String
@@ -29,6 +30,7 @@ private final class HostSession: @unchecked Sendable {
         id: String,
         shell: String,
         arguments: [String],
+        profileID: String?,
         cwd: String,
         title: String,
         cols: Int,
@@ -38,6 +40,7 @@ private final class HostSession: @unchecked Sendable {
         self.id = id
         self.shell = shell
         self.arguments = arguments
+        self.profileID = profileID
         self.cwd = cwd
         self.title = title
         self.cols = cols
@@ -232,7 +235,10 @@ public final class HostServer: @unchecked Sendable {
             return
         }
 
-        let environment = PTYProcess.defaultEnvironment(shell: shell)
+        var environment = PTYProcess.defaultEnvironment(shell: shell)
+        if let overrides = request.environment {
+            environment.merge(overrides) { _, override in override }
+        }
         let pty: PTYProcess
         do {
             pty = try PTYProcess.spawn(
@@ -255,6 +261,7 @@ public final class HostServer: @unchecked Sendable {
             id: id,
             shell: shell,
             arguments: arguments,
+            profileID: request.profileID,
             cwd: cwd,
             title: title,
             cols: cols,
@@ -272,6 +279,15 @@ public final class HostServer: @unchecked Sendable {
         }
         reader.name = "athenal.pty.\(id.prefix(8))"
         reader.start()
+
+        if let startup = request.startupCommand?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !startup.isEmpty
+        {
+            let data = Data((startup + "\n").utf8)
+            session.writeQueue.async {
+                try? HostSocket.writeAll(fd: session.pty.masterFD, data: data)
+            }
+        }
 
         if let requestID = request.id {
             connection.send(HostEvent(event: HostEventName.reply, id: requestID, summary: summary))
@@ -466,6 +482,7 @@ public final class HostServer: @unchecked Sendable {
             title: session.title,
             cwd: session.cwd,
             shell: session.shell,
+            profileID: session.profileID,
             cols: session.cols,
             rows: session.rows,
             isRunning: session.isRunning,

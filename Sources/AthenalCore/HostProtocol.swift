@@ -76,6 +76,9 @@ public struct HostRequest: Codable, Sendable {
     public var cwd: String?
     public var shell: String?
     public var args: [String]?
+    public var environment: [String: String]?
+    public var startupCommand: String?
+    public var profileID: String?
     public var cols: Int?
     public var rows: Int?
     public var data: Data?
@@ -89,6 +92,9 @@ public struct HostRequest: Codable, Sendable {
         cwd: String? = nil,
         shell: String? = nil,
         args: [String]? = nil,
+        environment: [String: String]? = nil,
+        startupCommand: String? = nil,
+        profileID: String? = nil,
         cols: Int? = nil,
         rows: Int? = nil,
         data: Data? = nil,
@@ -101,6 +107,9 @@ public struct HostRequest: Codable, Sendable {
         self.cwd = cwd
         self.shell = shell
         self.args = args
+        self.environment = environment
+        self.startupCommand = startupCommand
+        self.profileID = profileID
         self.cols = cols
         self.rows = rows
         self.data = data
@@ -113,6 +122,7 @@ public struct HostSessionSummary: Codable, Sendable, Equatable {
     public var title: String
     public var cwd: String
     public var shell: String
+    public var profileID: String?
     public var cols: Int
     public var rows: Int
     public var isRunning: Bool
@@ -127,6 +137,7 @@ public struct HostSessionSummary: Codable, Sendable, Equatable {
         title: String,
         cwd: String,
         shell: String,
+        profileID: String? = nil,
         cols: Int,
         rows: Int,
         isRunning: Bool,
@@ -140,6 +151,7 @@ public struct HostSessionSummary: Codable, Sendable, Equatable {
         self.title = title
         self.cwd = cwd
         self.shell = shell
+        self.profileID = profileID
         self.cols = cols
         self.rows = rows
         self.isRunning = isRunning

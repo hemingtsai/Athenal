@@ -318,20 +318,50 @@ public struct AthenalWorkspace: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// The Daemon-owned workspace/window layout document.
+/// The Daemon-owned application state document: workspace/window layout,
+/// local profiles, and settings. Ended-session snapshots will move to their
+/// own bounded store.
 public struct AthenalUIState: Codable, Sendable, Equatable {
     public var version: Int
     public var workspaces: [AthenalWorkspace]
     public var selectedWorkspaceID: UUID?
+    public var profiles: [AthenalProfile]
+    public var settings: AthenalSettings
 
     public init(
-        version: Int = 2,
+        version: Int = 3,
         workspaces: [AthenalWorkspace] = [],
         selectedWorkspaceID: UUID? = nil,
+        profiles: [AthenalProfile] = [],
+        settings: AthenalSettings = AthenalSettings(),
     ) {
         self.version = version
         self.workspaces = workspaces
         self.selectedWorkspaceID = selectedWorkspaceID
+        self.profiles = profiles
+        self.settings = settings
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, workspaces, selectedWorkspaceID, profiles, settings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        workspaces = try container.decodeIfPresent([AthenalWorkspace].self, forKey: .workspaces) ?? []
+        selectedWorkspaceID = try container.decodeIfPresent(UUID.self, forKey: .selectedWorkspaceID)
+        profiles = try container.decodeIfPresent([AthenalProfile].self, forKey: .profiles) ?? []
+        settings = try container.decodeIfPresent(AthenalSettings.self, forKey: .settings) ?? AthenalSettings()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(workspaces, forKey: .workspaces)
+        try container.encodeIfPresent(selectedWorkspaceID, forKey: .selectedWorkspaceID)
+        try container.encode(profiles, forKey: .profiles)
+        try container.encode(settings, forKey: .settings)
     }
 }
 
@@ -352,8 +382,8 @@ public struct AthenalWorkspaceStore: Sendable {
         }
         let data = try Data(contentsOf: fileURL)
         var state = try JSONDecoder().decode(AthenalUIState.self, from: data)
-        if state.version < 2 {
-            state.version = 2
+        if state.version < 3 {
+            state.version = 3
         }
         return state
     }

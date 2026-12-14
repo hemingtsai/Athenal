@@ -40,6 +40,19 @@ final class AppModel {
 
     var workspaces: [AthenalWorkspace] { state.workspaces }
 
+    var profiles: [AthenalProfile] { state.profiles }
+
+    var settings: AthenalSettings { state.settings }
+
+    var defaultProfile: AthenalProfile {
+        state.profiles.first(where: \.isDefault) ?? state.profiles.first ?? AthenalProfile.defaultLocal()
+    }
+
+    func profile(withID id: UUID?) -> AthenalProfile? {
+        guard let id else { return nil }
+        return state.profiles.first { $0.id == id }
+    }
+
     var selectedWorkspace: AthenalWorkspace? {
         if let id = state.selectedWorkspaceID, let workspace = state.workspaces.first(where: { $0.id == id }) {
             return workspace
@@ -110,6 +123,7 @@ final class AppModel {
             state.selectedWorkspaceID = state.workspaces.first?.id
         }
 
+        normalizeProfiles()
         adoptUnassignedSessions()
         cleanWorkspaces()
 
@@ -258,12 +272,33 @@ final class AppModel {
         notify()
     }
 
+    func replaceProfiles(_ profiles: [AthenalProfile]) {
+        state.profiles = profiles
+        normalizeProfiles()
+        persist()
+        notify()
+    }
+
+    func replaceSettings(_ settings: AthenalSettings) {
+        state.settings = settings
+        persist()
+        notify()
+    }
+
     // MARK: - Session, tab, and pane actions
 
-    func createSession(in requestedWorkspaceID: UUID? = nil, cwd: String? = nil) async throws {
+    func createSession(
+        in requestedWorkspaceID: UUID? = nil,
+        profileID: UUID? = nil,
+        cwd: String? = nil,
+    ) async throws {
         let workspaceID = requestedWorkspaceID ?? selectedWorkspace?.id
         guard let workspaceID else { return }
-        let summary = try await createHostSession(cwd: cwd ?? NSHomeDirectory())
+        let resolvedProfile = profile(withID: profileID) ?? defaultProfile
+        let summary = try await createHostSession(
+            cwd: cwd ?? resolvedProfile.resolvedWorkingDirectory,
+            profile: resolvedProfile,
+        )
         guard let index = state.workspaces.firstIndex(where: { $0.id == workspaceID }) else { return }
         if !state.workspaces[index].sessionIDs.contains(summary.id) {
             state.workspaces[index].sessionIDs.append(summary.id)
@@ -285,7 +320,9 @@ final class AppModel {
               let focusedPane = tab.panes.first(where: { $0.id == paneID })
         else { return }
         let cwd = cwd(forSession: focusedPane.sessionID)
-        let summary = try await createHostSession(cwd: cwd)
+        let inheritedProfileID = sessions[focusedPane.sessionID]?.profileID.flatMap(UUID.init(uuidString:))
+        let resolvedProfile = profile(withID: inheritedProfileID) ?? defaultProfile
+        let summary = try await createHostSession(cwd: cwd, profile: resolvedProfile)
         guard let workspaceIndex = selectedWorkspaceIndex,
               let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == tab.id })
         else { return }
@@ -439,15 +476,33 @@ final class AppModel {
         return state.workspaces.firstIndex(where: { $0.id == workspace.id })
     }
 
-    private func createHostSession(cwd: String) async throws -> HostSessionSummary {
+    private func createHostSession(cwd: String, profile: AthenalProfile) async throws -> HostSessionSummary {
         let summary = try await host.createSession(
             id: UUID(),
             cwd: cwd,
+            shell: profile.resolvedShell,
+            arguments: profile.arguments,
+            environment: profile.environment.isEmpty ? nil : profile.environment,
+            startupCommand: profile.resolvedStartupCommand,
+            profileID: profile.id.uuidString,
             columns: 100,
             rows: 30,
         )
         sessions[summary.id] = summary
         return summary
+    }
+
+    private func normalizeProfiles() {
+        if state.profiles.isEmpty {
+            state.profiles = [AthenalProfile.defaultLocal()]
+        }
+        if let defaultIndex = state.profiles.firstIndex(where: \.isDefault) {
+            for index in state.profiles.indices where index != defaultIndex {
+                state.profiles[index].isDefault = false
+            }
+        } else {
+            state.profiles[0].isDefault = true
+        }
     }
 
     // MARK: - Terminal metadata

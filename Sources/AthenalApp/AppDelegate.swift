@@ -12,8 +12,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startLocalSession()
     }
 
+    func installMainMenu(settings: AthenalSettings) {
+        NSApp.mainMenu = MainMenu.make(target: self, settings: settings)
+    }
+
     @objc func newSessionFromMenu(_ sender: Any?) {
         windowController?.newSessionAction(sender)
+    }
+
+    @objc func newSessionWithProfileFromMenu(_ sender: Any?) {
+        windowController?.newSessionWithProfileAction(sender)
     }
 
     @objc func newWorkspaceFromMenu(_ sender: Any?) {
@@ -30,6 +38,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func toggleSidebarFromMenu(_ sender: Any?) {
         windowController?.toggleSidebarAction(sender)
+    }
+
+    @objc func showSettingsFromMenu(_ sender: Any?) {
+        windowController?.showSettingsAction(sender)
+    }
+
+    @objc func commandPaletteFromMenu(_ sender: Any?) {
+        windowController?.commandPaletteAction(sender)
+    }
+
+    @objc func quickOpenFromMenu(_ sender: Any?) {
+        windowController?.quickOpenAction(sender)
     }
 
     @objc func splitRightFromMenu(_ sender: Any?) {

@@ -1,8 +1,9 @@
 import AppKit
+import AthenalCore
 
 @MainActor
 enum MainMenu {
-    static func make(target: AnyObject? = nil) -> NSMenu {
+    static func make(target: AnyObject? = nil, settings: AthenalSettings = AthenalSettings()) -> NSMenu {
         let menu = NSMenu()
 
         let appItem = NSMenuItem()
@@ -13,6 +14,15 @@ enum MainMenu {
             withTitle: "About Athenal",
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "",
+        )
+        appMenu.addItem(.separator())
+        addCommand(
+            .showSettings,
+            title: "Settings…",
+            action: #selector(AppDelegate.showSettingsFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: appMenu,
         )
         appMenu.addItem(.separator())
         appMenu.addItem(
@@ -43,38 +53,42 @@ enum MainMenu {
         fileItem.submenu = fileMenu
         menu.addItem(fileItem)
 
-        let newSession = fileMenu.addItem(
-            withTitle: "New Session",
+        addCommand(
+            .newSession,
             action: #selector(AppDelegate.newSessionFromMenu(_:)),
-            keyEquivalent: "t",
+            target: target,
+            settings: settings,
+            to: fileMenu,
         )
-        newSession.target = target
-
-        let newWorkspace = fileMenu.addItem(
-            withTitle: "New Workspace…",
+        addCommand(
+            .newSessionWithProfile,
+            action: #selector(AppDelegate.newSessionWithProfileFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: fileMenu,
+        )
+        addCommand(
+            .newWorkspace,
             action: #selector(AppDelegate.newWorkspaceFromMenu(_:)),
-            keyEquivalent: "n",
+            target: target,
+            settings: settings,
+            to: fileMenu,
         )
-        newWorkspace.keyEquivalentModifierMask = [.command, .shift]
-        newWorkspace.target = target
-
         fileMenu.addItem(.separator())
-
-        let closeView = fileMenu.addItem(
-            withTitle: "Close View",
+        addCommand(
+            .closeView,
             action: #selector(AppDelegate.closeViewFromMenu(_:)),
-            keyEquivalent: "w",
+            target: target,
+            settings: settings,
+            to: fileMenu,
         )
-        closeView.target = target
-
-        let closeTab = fileMenu.addItem(
-            withTitle: "Close Tab",
+        addCommand(
+            .closeTab,
             action: #selector(AppDelegate.closeTabFromMenu(_:)),
-            keyEquivalent: "w",
+            target: target,
+            settings: settings,
+            to: fileMenu,
         )
-        closeTab.keyEquivalentModifierMask = [.command, .option]
-        closeTab.target = target
-
         let closeWindow = fileMenu.addItem(
             withTitle: "Close Window",
             action: #selector(NSWindow.performClose(_:)),
@@ -101,63 +115,86 @@ enum MainMenu {
         viewItem.submenu = viewMenu
         menu.addItem(viewItem)
 
-        let toggleSidebar = viewMenu.addItem(
-            withTitle: "Toggle Sidebar",
+        addCommand(
+            .commandPalette,
+            action: #selector(AppDelegate.commandPaletteFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: viewMenu,
+        )
+        addCommand(
+            .quickOpen,
+            action: #selector(AppDelegate.quickOpenFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: viewMenu,
+        )
+        viewMenu.addItem(.separator())
+        addCommand(
+            .toggleSidebar,
             action: #selector(AppDelegate.toggleSidebarFromMenu(_:)),
-            keyEquivalent: "b",
+            target: target,
+            settings: settings,
+            to: viewMenu,
         )
-        toggleSidebar.target = target
-
         viewMenu.addItem(.separator())
-
-        let splitRight = viewMenu.addItem(
-            withTitle: "Split Right",
+        addCommand(
+            .splitRight,
             action: #selector(AppDelegate.splitRightFromMenu(_:)),
-            keyEquivalent: "d",
+            target: target,
+            settings: settings,
+            to: viewMenu,
         )
-        splitRight.target = target
-
-        let splitDown = viewMenu.addItem(
-            withTitle: "Split Down",
+        addCommand(
+            .splitDown,
             action: #selector(AppDelegate.splitDownFromMenu(_:)),
-            keyEquivalent: "d",
+            target: target,
+            settings: settings,
+            to: viewMenu,
         )
-        splitDown.keyEquivalentModifierMask = [.command, .shift]
-        splitDown.target = target
-
-        let mirrorRight = viewMenu.addItem(
-            withTitle: "Mirror Pane Right",
+        addCommand(
+            .mirrorRight,
             action: #selector(AppDelegate.mirrorRightFromMenu(_:)),
-            keyEquivalent: "d",
+            target: target,
+            settings: settings,
+            to: viewMenu,
         )
-        mirrorRight.keyEquivalentModifierMask = [.command, .option]
-        mirrorRight.target = target
-
-        let mirrorDown = viewMenu.addItem(
-            withTitle: "Mirror Pane Down",
+        addCommand(
+            .mirrorDown,
             action: #selector(AppDelegate.mirrorDownFromMenu(_:)),
-            keyEquivalent: "d",
+            target: target,
+            settings: settings,
+            to: viewMenu,
         )
-        mirrorDown.keyEquivalentModifierMask = [.command, .option, .shift]
-        mirrorDown.target = target
-
         viewMenu.addItem(.separator())
-
-        let leftArrow = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
-        let rightArrow = String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
-        let upArrow = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
-        let downArrow = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
-
-        for (title, action, key) in [
-            ("Focus Pane Left", #selector(AppDelegate.focusLeftFromMenu(_:)), leftArrow),
-            ("Focus Pane Right", #selector(AppDelegate.focusRightFromMenu(_:)), rightArrow),
-            ("Focus Pane Up", #selector(AppDelegate.focusUpFromMenu(_:)), upArrow),
-            ("Focus Pane Down", #selector(AppDelegate.focusDownFromMenu(_:)), downArrow),
-        ] {
-            let item = viewMenu.addItem(withTitle: title, action: action, keyEquivalent: key)
-            item.keyEquivalentModifierMask = [.command, .option]
-            item.target = target
-        }
+        addCommand(
+            .focusLeft,
+            action: #selector(AppDelegate.focusLeftFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: viewMenu,
+        )
+        addCommand(
+            .focusRight,
+            action: #selector(AppDelegate.focusRightFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: viewMenu,
+        )
+        addCommand(
+            .focusUp,
+            action: #selector(AppDelegate.focusUpFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: viewMenu,
+        )
+        addCommand(
+            .focusDown,
+            action: #selector(AppDelegate.focusDownFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: viewMenu,
+        )
 
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Window")
@@ -176,5 +213,75 @@ enum MainMenu {
         NSApp.windowsMenu = windowMenu
 
         return menu
+    }
+
+    @discardableResult
+    private static func addCommand(
+        _ command: AthenalCommandID,
+        title: String? = nil,
+        action: Selector,
+        target: AnyObject?,
+        settings: AthenalSettings,
+        to menu: NSMenu,
+    ) -> NSMenuItem {
+        let definition = AthenalCommands.definition(for: command)
+        let item = menu.addItem(
+            withTitle: title ?? definition.title,
+            action: action,
+            keyEquivalent: "",
+        )
+        item.target = target
+        apply(combo: AthenalCommands.binding(for: command, in: settings), to: item)
+        return item
+    }
+
+    private static func apply(combo: AthenalKeyCombo, to item: NSMenuItem) {
+        item.keyEquivalent = keyEquivalent(for: combo)
+        item.keyEquivalentModifierMask = modifierMask(for: combo)
+    }
+
+    private static func keyEquivalent(for combo: AthenalKeyCombo) -> String {
+        guard !combo.isUnbound else { return "" }
+        switch combo.key {
+        case "left":
+            return String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+        case "right":
+            return String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
+        case "up":
+            return String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+        case "down":
+            return String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+        case "return":
+            return "\r"
+        case "tab":
+            return "\t"
+        case "space":
+            return " "
+        case "escape":
+            return "\u{1b}"
+        case "delete":
+            return "\u{7f}"
+        case "forwardDelete":
+            return String(Character(UnicodeScalar(NSDeleteFunctionKey)!))
+        case "home":
+            return String(Character(UnicodeScalar(NSHomeFunctionKey)!))
+        case "end":
+            return String(Character(UnicodeScalar(NSEndFunctionKey)!))
+        case "pageUp":
+            return String(Character(UnicodeScalar(NSPageUpFunctionKey)!))
+        case "pageDown":
+            return String(Character(UnicodeScalar(NSPageDownFunctionKey)!))
+        default:
+            return combo.key.lowercased()
+        }
+    }
+
+    private static func modifierMask(for combo: AthenalKeyCombo) -> NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if combo.modifiers.contains(.control) { flags.insert(.control) }
+        if combo.modifiers.contains(.option) { flags.insert(.option) }
+        if combo.modifiers.contains(.shift) { flags.insert(.shift) }
+        if combo.modifiers.contains(.command) { flags.insert(.command) }
+        return flags
     }
 }

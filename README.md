@@ -54,9 +54,12 @@ GUI while local Sessions keep running.
 
 The development app currently includes the custom Athenal window shell, a
 Workspace → Session sidebar, titlebar tabs, split panes with draggable
-dividing lines, mirrored pane views, a status bar, a detached per-user Session
-Host, a menu-bar Daemon, and Daemon-owned workspace state. The remaining 1.0
-work is tracked in the milestones of this repository.
+dividing lines, mirrored pane views, a detached per-user Session Host, a
+menu-bar Daemon, local profiles with shell, environment, working-directory and
+startup-command fields, a Settings window, Launch at Login control, a searchable
+Command Palette and Quick Open, and configurable keybindings with a visual
+recorder. Workspace state is owned by the Daemon. The remaining 1.0 work is
+tracked in the milestones of this repository.
 
 ## License
 

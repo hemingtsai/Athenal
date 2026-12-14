@@ -86,6 +86,9 @@ public final class HostClient: @unchecked Sendable {
         cwd: String,
         shell: String? = nil,
         arguments: [String]? = nil,
+        environment: [String: String]? = nil,
+        startupCommand: String? = nil,
+        profileID: String? = nil,
         columns: Int = 80,
         rows: Int = 24,
     ) async throws -> HostSessionSummary {
@@ -95,6 +98,9 @@ public final class HostClient: @unchecked Sendable {
             cwd: cwd,
             shell: shell,
             args: arguments,
+            environment: environment,
+            startupCommand: startupCommand,
+            profileID: profileID,
             cols: columns,
             rows: rows,
         )

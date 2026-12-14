@@ -37,10 +37,11 @@ Session Host (one process per logged-in user)
   '- ssh -> remote tmux sessions
 ```
 
-- The Daemon persists workspaces, runners, profiles, sessions, window layouts,
-  settings and ended-session snapshots (currently the workspace/tab document).
-  It starts at login as an SMAppService login item. A normal Quit exits
-  successfully; the GUI starts the helper again on demand.
+- The Daemon persists workspaces, local profiles, settings (including keymap
+  overrides), and window/tab/pane layout in the current state document, and is
+  the intended home for runners, sessions and ended-session snapshots. It starts
+  at login as an SMAppService login item. A normal Quit exits successfully; the
+  GUI starts the helper again on demand.
 - The Session Host owns live terminals, terminal mirrors, PTY/SSH connectors,
   shell-integration state, and notification events. It survives a Daemon
   or GUI exit. A Host crash interrupts local sessions; remote tmux survives.
@@ -94,7 +95,13 @@ The current development tree implements:
 - versioned layout persistence (version 1's flat tab list migrates to pane
   trees), including per-tab focused-pane state;
 - GUI and Daemon lifetime separation: quitting the GUI leaves the Daemon and
-  Host alive, and reopening the GUI reconnects to the same sessions.
+  Host alive, and reopening the GUI reconnects to the same sessions;
+- a Settings window with Launch at Login control, local profiles (shell,
+  arguments, environment, working directory, startup command), and a
+  keybinding editor with live shortcut recording, conflict detection, unbinding
+  and restore-defaults;
+- New Session with Profile, Command Palette, and Quick Open, all driven from the
+  persisted keymap so menu shortcuts and palette displays stay in sync.
 
 The focused pane is the only one allowed to send input, terminal responses, or
 PTY resize requests; other mirrored panes render the stream read-only. Today
@@ -104,8 +111,8 @@ long-session retention.
 
 Still ahead before 1.0: snapshots/retention (the Host currently keeps a bounded
 in-memory VT replay journal), fresh-snapshot mirror resynchronisation,
-notifications, profiles, keybinding configuration and Settings, multiple
-windows, SSH/tmux runners, Sparkle updates, and the signed release pipeline.
+notifications with shell integration, multiple windows, SSH/tmux runners,
+Sparkle updates, and the signed release pipeline.
 
 ## Repository and release
 
