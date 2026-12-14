@@ -29,8 +29,8 @@ working architecture, not a wish list.
 
 ```
 GUI (Athenal.app, Dock application)
-  | XPC, versioned, peer validated
-Daemon (user LaunchAgent, menu bar + control plane)
+  | local IPC: versioned JSON over a peer-validated Unix socket
+Daemon (embedded login-item helper, menu bar + control plane)
   | Unix domain socket
 Session Host (one process per logged-in user)
   |- PTY -> local shells
@@ -38,12 +38,12 @@ Session Host (one process per logged-in user)
 ```
 
 - The Daemon persists workspaces, runners, profiles, sessions, window layouts,
-  settings and ended-session snapshots. It restarts after a crash through
-  launchd. A normal Quit exits successfully and is not restarted until the next
-  login or launch.
+  settings and ended-session snapshots (currently the workspace/tab document).
+  It starts at login as an SMAppService login item. A normal Quit exits
+  successfully; the GUI starts the helper again on demand.
 - The Session Host owns live terminals, terminal mirrors, PTY/SSH connectors,
-  shell-integration state, and notification events. It survives a Daemon crash.
-  A Host crash interrupts local sessions; remote tmux survives.
+  shell-integration state, and notification events. It survives a Daemon
+  or GUI exit. A Host crash interrupts local sessions; remote tmux survives.
 - The GUI owns presentation only. Durable changes go through the Daemon.
 - There is no root service and no session survival across user logout.
 
@@ -85,13 +85,16 @@ The current development tree implements:
 - a detached Session Host reached over a user-only Unix socket, with a
   `posix_spawn` PTY helper, session create/list/attach/detach/input/resize/end,
   title/cwd metadata, and graceful process-exit events;
-- a persisted workspace/tab state store and GUI-owned workspace tree.
+- an embedded menu-bar Daemon registered as a login item, owning the
+  workspace/tab document over a peer-validated Unix socket, with Open Athenal
+  and a confirmed Quit that ends local sessions;
+- GUI and Daemon lifetime separation: quitting the GUI leaves the Daemon and
+  Host alive, and reopening the GUI reconnects to the same sessions.
 
-Still ahead before 1.0: the menu-bar Daemon and its ownership of persistent
-state, snapshots/retention (the Host currently keeps a bounded in-memory VT
-replay journal), split trees and mirrored views, notifications, profiles,
-keybinding configuration, SSH/tmux runners, Sparkle updates, and release
-signing/notarisation.
+Still ahead before 1.0: snapshots/retention (the Host currently keeps a bounded
+in-memory VT replay journal), split trees and mirrored views, notifications,
+profiles, keybinding configuration and Settings, SSH/tmux runners, Sparkle
+updates, and the signed release pipeline.
 
 ## Repository and release
 
@@ -99,5 +102,5 @@ signing/notarisation.
   `hemingtsai <hemingtsai@hotmail.com>`.
 - License: MIT OR Apache-2.0. Third-party notices are kept separately.
 - Release gating: tests, accessibility/localisation checks, performance budgets,
-  Developer ID signature, notarisation, Sparkle-signed appcast, DMG, and
-  Homebrew Cask must all pass.
+  code signature, Sparkle-signed appcast, and DMG must all pass. Apple
+  notarisation and a Homebrew Cask are explicitly out of scope.

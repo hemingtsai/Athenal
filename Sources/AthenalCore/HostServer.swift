@@ -183,8 +183,14 @@ public final class HostServer: @unchecked Sendable {
             handleEnd(request, connection)
         case HostOperation.shutdown:
             reply(to: request, on: connection, error: nil)
-            stop()
-            exit(0)
+            // Let the acknowledgement reach the client, then terminate every
+            // session and exit. Ending a session's PTY is deliberately part of
+            // Quit Athenal, and the client waits for this reply before it
+            // tears down the Daemon.
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                self?.stop()
+                exit(0)
+            }
         default:
             reply(to: request, on: connection, error: "Unknown request: \(request.op)")
         }

@@ -66,7 +66,7 @@ public final class HostClient: @unchecked Sendable {
         attachments.removeAll()
         viewsBySession.removeAll()
         state.unlock()
-        shutdown(fd, SHUT_RDWR)
+        Darwin.shutdown(fd, SHUT_RDWR)
         Darwin.close(fd)
         for continuation in callbacks {
             continuation.resume(throwing: HostClientError.disconnected)
@@ -252,6 +252,13 @@ public final class HostClient: @unchecked Sendable {
         _ = try await request(HostRequest(op: HostOperation.end, session: sessionID))
     }
 
+    /// Ask the Session Host to terminate every local session and exit. The Host
+    /// acknowledges before shutting down, so callers can wait for this method
+    /// and know that sessions have been ended.
+    public func shutdown() async throws {
+        _ = try await request(HostRequest(op: HostOperation.shutdown))
+    }
+
     // MARK: - Reading
 
     private func readLoop() {
@@ -358,7 +365,7 @@ public final class HostClient: @unchecked Sendable {
         viewsBySession.removeAll()
         state.unlock()
 
-        shutdown(fd, SHUT_RDWR)
+        Darwin.shutdown(fd, SHUT_RDWR)
         Darwin.close(fd)
         for continuation in callbacks {
             continuation.resume(throwing: error ?? HostClientError.disconnected)

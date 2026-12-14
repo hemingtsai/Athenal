@@ -13,12 +13,16 @@ swift build -c "$CONFIG" "${BUILD_FLAGS[@]}"
 BIN_PATH="$(swift build -c "$CONFIG" "${BUILD_FLAGS[@]}" --show-bin-path)"
 
 APP="$ROOT/dist/Athenal.app"
+HELPER="$APP/Contents/Library/LoginItems/Athenal Daemon.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
+mkdir -p "$HELPER/Contents/MacOS" "$HELPER/Contents/Resources"
 
 cp "$BIN_PATH/Athenal" "$APP/Contents/MacOS/Athenal"
+cp "$BIN_PATH/AthenalDaemon" "$HELPER/Contents/MacOS/AthenalDaemon"
 cp "$BIN_PATH/athenal-pty-exec" "$APP/Contents/Helpers/athenal-pty-exec"
 cp "$ROOT/Support/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/Support/DaemonInfo.plist" "$HELPER/Contents/Info.plist"
 
 for bundle in "$BIN_PATH"/*_GhosttyTerminal.bundle; do
   [[ -d "$bundle" ]] || continue
@@ -26,8 +30,9 @@ for bundle in "$BIN_PATH"/*_GhosttyTerminal.bundle; do
 done
 
 # A local, ad-hoc signature is enough for development and lets macOS treat the
-# assembled bundle as a real application. Release signing is performed by the
-# dedicated release workflow with Developer ID credentials.
+# assembled bundles as real applications. Release signing is performed by the
+# dedicated release workflow with the available signing identity.
+codesign --force --deep --sign - "$HELPER" >/dev/null
 codesign --force --deep --sign - "$APP" >/dev/null
 
 echo "Built $APP"

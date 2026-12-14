@@ -5,6 +5,7 @@ import AthenalCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: MainWindowController?
     private var hostClient: HostClient?
+    private var daemonClient: DaemonClient?
 
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.mainMenu = MainMenu.make(target: self)
@@ -30,11 +31,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startLocalSession() {
         Task { @MainActor [weak self] in
             do {
+                let daemon = try await DaemonLauncher.ensureRunning()
+                self?.daemonClient = daemon
+                LoginItemManager.registerOnFirstLaunch()
+
                 let client = try await Task.detached(priority: .userInitiated) {
                     try HostProcess.ensureRunning()
                 }.value
                 self?.hostClient = client
-                let model = try await AppModel.load(host: client)
+
+                let model = try await AppModel.load(host: client, daemon: daemon)
                 let controller = MainWindowController(model: model)
                 self?.windowController = controller
                 controller.showWindow(nil)

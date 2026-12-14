@@ -19,7 +19,7 @@ implemented, tested, documented, and passes the release gates.
 - Toolchain: Xcode 27 / Swift 6.4
 - Terminal core and renderer: libghostty (GhosttyKit)
 - Remote: system `ssh` + `tmux`
-- Release: Developer ID signed and notarised DMG, Homebrew Cask, Sparkle updates
+- Release: signed DMG and Sparkle updates (notarisation and Homebrew are out of scope)
 
 ## Design and architecture
 
@@ -42,22 +42,20 @@ Requirements: macOS 26+, Xcode 27 (Swift 6.4). The first build downloads the
 pinned GhosttyKit XCFramework.
 
 ```sh
-swift build
-swift run Athenal
-```
-
-For a real application bundle (recommended while developing; the bundle is
-required for reliable input-method and Launch Services behaviour):
-
-```sh
 ./scripts/bundle-app.sh debug
 open dist/Athenal.app
 ```
 
+Run the assembled application, not the bare SwiftPM executable: the GUI needs
+the embedded `Athenal Daemon` login-item helper and the GhosttyKit resource
+bundle. On first launch the app registers the Daemon as a login item. The
+Daemon owns the Workspace document, appears in the menu bar, and can reopen the
+GUI while local Sessions keep running.
+
 The development app currently includes the custom Athenal window shell, a
 Workspace → Session sidebar, titlebar tabs, the status bar, a detached
-per-user Session Host, and locally persisted workspace state. The remaining
-1.0 work is tracked in the milestones of this repository.
+per-user Session Host, a menu-bar Daemon, and Daemon-owned workspace state.
+The remaining 1.0 work is tracked in the milestones of this repository.
 
 ## License
 

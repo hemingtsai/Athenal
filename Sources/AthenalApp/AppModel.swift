@@ -1,36 +1,37 @@
 import AthenalCore
 import Foundation
 
-/// In-memory application state for the GUI. The Host owns terminal processes;
-/// this model owns the local Workspace tree and the open-tab layout while the
-/// Daemon milestone is still ahead.
+/// In-memory application state for one GUI window group. The Daemon owns and
+/// persists the Workspace document; the Session Host owns terminal processes.
 @MainActor
 final class AppModel {
     let host: HostClient
-    private let store: AthenalWorkspaceStore
+    let daemon: DaemonClient
 
     private(set) var state: AthenalUIState
     private(set) var sessions: [String: HostSessionSummary] = [:]
     var onChange: (() -> Void)?
     var onError: ((String) -> Void)?
+    private var isSaving = false
+    private var needsSave = false
 
-    private init(host: HostClient, store: AthenalWorkspaceStore, state: AthenalUIState) {
+    private init(host: HostClient, daemon: DaemonClient, state: AthenalUIState) {
         self.host = host
-        self.store = store
+        self.daemon = daemon
         self.state = state
     }
 
     static func load(
         host: HostClient,
-        store: AthenalWorkspaceStore = AthenalWorkspaceStore(),
+        daemon: DaemonClient,
     ) async throws -> AppModel {
-        let saved = try store.load()
+        let loaded = try await daemon.loadState()
         let summaries = try await host.listSessions()
-        let model = AppModel(host: host, store: store, state: saved ?? AthenalUIState())
+        let model = AppModel(host: host, daemon: daemon, state: loaded.state ?? AthenalUIState())
         for summary in summaries {
             model.sessions[summary.id] = summary
         }
-        try await model.bootstrap(hadSavedState: saved != nil)
+        try await model.bootstrap(hadSavedState: loaded.hadState)
         model.installHostObservers()
         return model
     }
@@ -310,10 +311,26 @@ final class AppModel {
     // MARK: - Persistence
 
     private func persist() {
-        do {
-            try store.save(state)
-        } catch {
-            onError?("Could not save workspace state: \(error.localizedDescription)")
+        guard !isSaving else {
+            needsSave = true
+            return
+        }
+        isSaving = true
+        let snapshot = state
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await self.daemon.saveState(snapshot)
+                self.isSaving = false
+                if self.needsSave {
+                    self.needsSave = false
+                    self.persist()
+                }
+            } catch {
+                self.isSaving = false
+                self.needsSave = false
+                self.onError?("Could not save workspace state: \(error.localizedDescription)")
+            }
         }
     }
 

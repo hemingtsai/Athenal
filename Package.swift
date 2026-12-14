@@ -9,6 +9,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "Athenal", targets: ["AthenalApp"]),
+        .executable(name: "AthenalDaemon", targets: ["AthenalDaemon"]),
         .executable(name: "athenal-pty-exec", targets: ["AthenalPtyExec"]),
     ],
     dependencies: [
@@ -29,6 +30,11 @@ let package = Package(
         .target(
             name: "AthenalCore",
             path: "Sources/AthenalCore",
+        ),
+        .executableTarget(
+            name: "AthenalDaemon",
+            dependencies: ["AthenalCore"],
+            path: "Sources/AthenalDaemon",
         ),
         .executableTarget(
             name: "AthenalPtyExec",

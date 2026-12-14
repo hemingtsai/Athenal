@@ -177,11 +177,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             pane.onCwdChange = { [weak model] cwd in
                 model?.updateCwd(sessionID: id, cwd: cwd)
             }
-            pane.onGridSizeChange = { [weak self, weak pane] columns, rows in
-                guard let self, let pane, self.model.activeSessionID == id else { return }
+            pane.onGridSizeChange = { [weak self] _, _ in
+                guard let self, self.model.activeSessionID == id else { return }
                 self.updateStatusBar()
-                _ = rows
-                _ = columns
             }
             pane.view.translatesAutoresizingMaskIntoConstraints = false
             contentView.terminalContainer.addSubview(pane.view)

@@ -32,6 +32,14 @@ public enum HostPaths {
         runtimeDirectoryURL.appendingPathComponent("session-host.lock")
     }
 
+    public static var daemonSocketURL: URL {
+        runtimeDirectoryURL.appendingPathComponent(DaemonWire.portName)
+    }
+
+    public static var daemonLockURL: URL {
+        runtimeDirectoryURL.appendingPathComponent("daemon.lock")
+    }
+
     public static var supportDirectoryURL: URL {
         let base = FileManager.default.urls(
             for: .applicationSupportDirectory,
