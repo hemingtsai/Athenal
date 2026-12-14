@@ -6,16 +6,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let model: AppModel
     private let contentView: MainContentView
     private let emptyState = EmptyStateView()
-    private var panes: [String: TerminalPaneController] = [:]
-    private var lastFocusedSessionID: String?
+    private var paneControllers: [UUID: TerminalPaneController] = [:]
+    private var paneHostViews: [UUID: PaneHostView] = [:]
+    private var layoutRootView: NSView?
+    private var layoutSignature: LayoutSignature?
+    private var lastFocusedPaneID: UUID?
     private var isSidebarVisible = true
     private var isPresentingAlert = false
+    private var mouseMonitor: Any?
+
+    private struct LayoutSignature: Equatable {
+        let tabID: UUID?
+        let panes: [AthenalPane]
+        let layout: AthenalLayoutNode
+    }
 
     init(model: AppModel) {
         self.model = model
         contentView = MainContentView()
 
-        let window = NSWindow(
+        let window = AthenalWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
@@ -38,6 +48,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         setUpEmptyState()
         wireContent()
+        installMouseMonitor()
 
         model.onChange = { [weak self] in self?.modelDidChange() }
         model.onError = { [weak self] message in self?.presentError(message) }
@@ -93,8 +104,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         toggleSidebar()
     }
 
+    @objc func closeViewAction(_ sender: Any?) {
+        model.closeActivePane()
+    }
+
     @objc func closeTabAction(_ sender: Any?) {
-        if let active = model.activeSessionID {
+        if let active = model.activeTabID {
             model.closeTab(active)
         }
     }
@@ -103,30 +118,176 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         promptForNewWorkspace()
     }
 
+    @objc func splitRightAction(_ sender: Any?) {
+        splitActivePane(axis: .horizontal)
+    }
+
+    @objc func splitDownAction(_ sender: Any?) {
+        splitActivePane(axis: .vertical)
+    }
+
+    @objc func mirrorRightAction(_ sender: Any?) {
+        model.mirrorActivePane(axis: .horizontal)
+    }
+
+    @objc func mirrorDownAction(_ sender: Any?) {
+        model.mirrorActivePane(axis: .vertical)
+    }
+
+    @objc func focusLeftAction(_ sender: Any?) {
+        focusPane(in: .left)
+    }
+
+    @objc func focusRightAction(_ sender: Any?) {
+        focusPane(in: .right)
+    }
+
+    @objc func focusUpAction(_ sender: Any?) {
+        focusPane(in: .up)
+    }
+
+    @objc func focusDownAction(_ sender: Any?) {
+        focusPane(in: .down)
+    }
+
     // MARK: - Model synchronization
 
     private func modelDidChange() {
         let workspace = model.selectedWorkspace
-        let tabs = model.openTabs.map { id in
-            (id: id, title: model.title(forSession: id))
+        let tabs = model.openTabs.map { tab in
+            (id: tab.id, title: model.title(forTab: tab))
         }
-        let active = model.activeSessionID
         contentView.titlebar.update(
             workspaceName: workspace?.name ?? "Workspace",
             tabs: tabs,
-            activeTabID: active,
+            activeTabID: model.activeTabID,
         )
         window?.title = "Athenal — \(workspace?.name ?? "Workspace")"
 
-        syncPanes(openTabs: model.openTabs, activeSessionID: active)
+        syncLayout()
         updateSidebar()
         updateStatusBar()
 
-        if active != lastFocusedSessionID {
-            lastFocusedSessionID = active
+        let active = model.activePaneID
+        if active != lastFocusedPaneID {
+            lastFocusedPaneID = active
             if window?.isVisible == true {
                 scheduleFocus()
             }
+        }
+    }
+
+    private func syncLayout() {
+        let tab = model.selectedTab
+        let signature = tab.map {
+            LayoutSignature(tabID: $0.id, panes: $0.panes, layout: $0.layout)
+        }
+        if signature != layoutSignature {
+            rebuildLayout(for: tab)
+            layoutSignature = signature
+        }
+        updatePaneChrome(for: tab)
+        updateAuthoritativePane()
+    }
+
+    private func updateAuthoritativePane() {
+        let active = model.activePaneID
+        for (paneID, controller) in paneControllers {
+            controller.setAuthoritative(paneID == active)
+        }
+    }
+
+    private func rebuildLayout(for tab: AthenalTab?) {
+        let desiredPaneIDs = Set(tab?.panes.map(\.id) ?? [])
+        layoutRootView?.removeFromSuperview()
+        layoutRootView = nil
+        paneHostViews.removeAll()
+
+        for (paneID, controller) in paneControllers where !desiredPaneIDs.contains(paneID) {
+            controller.detach()
+            paneControllers.removeValue(forKey: paneID)
+        }
+
+        guard let tab else {
+            emptyState.isHidden = false
+            return
+        }
+
+        let showsHeader = tab.panes.count > 1
+        for pane in tab.panes {
+            let controller: TerminalPaneController
+            if let existing = paneControllers[pane.id] {
+                controller = existing
+            } else {
+                guard let summary = model.session(pane.sessionID) else { continue }
+                controller = makeController(for: pane, summary: summary)
+                paneControllers[pane.id] = controller
+            }
+            let host = PaneHostView(
+                pane: pane,
+                title: model.title(forPane: pane),
+                isFocused: pane.id == tab.focusedPaneID,
+                showsHeader: showsHeader,
+                controller: controller,
+            )
+            host.onFocus = { [weak self] in self?.activatePane(pane.id) }
+            host.onClose = { [weak self] in self?.model.closePane(pane.id) }
+            paneHostViews[pane.id] = host
+        }
+
+        guard let root = SplitLayoutBuilder.build(
+            node: tab.layout,
+            paneViews: paneHostViews,
+            onRatioCommitted: { [weak self] splitID, ratio in
+                self?.model.updateSplitRatio(splitID: splitID, ratio: ratio)
+            },
+        ) else {
+            emptyState.isHidden = false
+            return
+        }
+
+        root.translatesAutoresizingMaskIntoConstraints = false
+        contentView.terminalContainer.addSubview(root)
+        NSLayoutConstraint.activate([
+            root.leadingAnchor.constraint(equalTo: contentView.terminalContainer.leadingAnchor),
+            root.trailingAnchor.constraint(equalTo: contentView.terminalContainer.trailingAnchor),
+            root.topAnchor.constraint(equalTo: contentView.terminalContainer.topAnchor),
+            root.bottomAnchor.constraint(equalTo: contentView.terminalContainer.bottomAnchor),
+        ])
+        layoutRootView = root
+        emptyState.isHidden = true
+    }
+
+    private func makeController(
+        for pane: AthenalPane,
+        summary: HostSessionSummary,
+    ) -> TerminalPaneController {
+        let controller = TerminalPaneController(
+            host: model.host,
+            sessionID: pane.sessionID,
+            columns: summary.cols,
+            rows: summary.rows,
+            authoritative: pane.id == model.activePaneID,
+        )
+        controller.onTitleChange = { [weak self] title in
+            self?.model.updateTitle(sessionID: pane.sessionID, title: title)
+        }
+        controller.onCwdChange = { [weak self] cwd in
+            self?.model.updateCwd(sessionID: pane.sessionID, cwd: cwd)
+        }
+        controller.onGridSizeChange = { [weak self] _, _ in
+            guard let self, self.model.activePaneID == pane.id else { return }
+            self.updateStatusBar()
+        }
+        return controller
+    }
+
+    private func updatePaneChrome(for tab: AthenalTab?) {
+        guard let tab else { return }
+        let focused = tab.focusedPaneID
+        for (paneID, host) in paneHostViews {
+            guard let pane = tab.panes.first(where: { $0.id == paneID }) else { continue }
+            host.update(title: model.title(forPane: pane), isFocused: paneID == focused)
         }
     }
 
@@ -154,75 +315,103 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         )
     }
 
-    private func syncPanes(openTabs: [String], activeSessionID: String?) {
-        let desired = Set(openTabs)
-
-        for (id, pane) in panes where !desired.contains(id) {
-            pane.detach()
-            pane.view.removeFromSuperview()
-            panes.removeValue(forKey: id)
-        }
-
-        for id in openTabs where panes[id] == nil {
-            guard let summary = model.session(id) else { continue }
-            let pane = TerminalPaneController(
-                host: model.host,
-                sessionID: id,
-                columns: summary.cols,
-                rows: summary.rows,
-            )
-            pane.onTitleChange = { [weak model] title in
-                model?.updateTitle(sessionID: id, title: title)
-            }
-            pane.onCwdChange = { [weak model] cwd in
-                model?.updateCwd(sessionID: id, cwd: cwd)
-            }
-            pane.onGridSizeChange = { [weak self] _, _ in
-                guard let self, self.model.activeSessionID == id else { return }
-                self.updateStatusBar()
-            }
-            pane.view.translatesAutoresizingMaskIntoConstraints = false
-            contentView.terminalContainer.addSubview(pane.view)
-            NSLayoutConstraint.activate([
-                pane.view.leadingAnchor.constraint(equalTo: contentView.terminalContainer.leadingAnchor),
-                pane.view.trailingAnchor.constraint(equalTo: contentView.terminalContainer.trailingAnchor),
-                pane.view.topAnchor.constraint(equalTo: contentView.terminalContainer.topAnchor),
-                pane.view.bottomAnchor.constraint(equalTo: contentView.terminalContainer.bottomAnchor),
-            ])
-            panes[id] = pane
-        }
-
-        var activePane: TerminalPaneController?
-        for (id, pane) in panes {
-            let isActive = id == activeSessionID
-            pane.setVisible(isActive)
-            if isActive {
-                activePane = pane
-            }
-        }
-        emptyState.isHidden = activePane != nil
-    }
-
     private func updateStatusBar() {
-        guard let activeID = model.activeSessionID,
-              let summary = model.session(activeID)
+        guard let pane = model.activePane,
+              let summary = model.session(pane.sessionID)
         else {
             contentView.statusBar.update(runner: nil, cwd: nil, columns: nil, rows: nil)
             return
         }
-        let pane = panes[activeID]
+        let controller = paneControllers[pane.id]
         contentView.statusBar.update(
             runner: summary.isRunning ? "Local" : "Local · exited",
             cwd: summary.cwd,
-            columns: pane?.columns ?? summary.cols,
-            rows: pane?.rows ?? summary.rows,
+            columns: controller?.columns ?? summary.cols,
+            rows: controller?.rows ?? summary.rows,
         )
     }
 
     private func scheduleFocus() {
-        guard let activeID = model.activeSessionID, let pane = panes[activeID] else { return }
-        Task { @MainActor [weak pane] in
-            pane?.focus()
+        guard let paneID = model.activePaneID,
+              let controller = paneControllers[paneID]
+        else { return }
+        Task { @MainActor [weak controller] in
+            controller?.focus()
+        }
+    }
+
+    private func installMouseMonitor() {
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.paneClicked(with: event)
+            }
+            return event
+        }
+    }
+
+    private func paneClicked(with event: NSEvent) {
+        guard let window, event.window === window else { return }
+        for (paneID, host) in paneHostViews {
+            let point = host.convert(event.locationInWindow, from: nil)
+            if host.bounds.contains(point) {
+                activatePane(paneID)
+                return
+            }
+        }
+    }
+
+    private func activatePane(_ paneID: UUID) {
+        model.focusPane(paneID)
+        paneControllers[paneID]?.focus()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
+    }
+
+    private enum FocusDirection {
+        case left, right, up, down
+    }
+
+    private func focusPane(in direction: FocusDirection) {
+        guard let activeID = model.activePaneID,
+              let activeHost = paneHostViews[activeID]
+        else { return }
+        contentView.terminalContainer.layoutSubtreeIfNeeded()
+        let activeRect = activeHost.convert(activeHost.bounds, to: contentView.terminalContainer)
+
+        var best: (paneID: UUID, score: CGFloat)?
+        for (paneID, host) in paneHostViews where paneID != activeID {
+            let rect = host.convert(host.bounds, to: contentView.terminalContainer)
+            let score: CGFloat?
+            switch direction {
+            case .left:
+                guard rect.midX < activeRect.midX - 4 else { continue }
+                let verticalGap = max(0, max(activeRect.minY, rect.minY) - min(activeRect.maxY, rect.maxY))
+                score = (activeRect.midX - rect.midX) + verticalGap * 2
+            case .right:
+                guard rect.midX > activeRect.midX + 4 else { continue }
+                let verticalGap = max(0, max(activeRect.minY, rect.minY) - min(activeRect.maxY, rect.maxY))
+                score = (rect.midX - activeRect.midX) + verticalGap * 2
+            case .up:
+                guard rect.midY < activeRect.midY - 4 else { continue }
+                let horizontalGap = max(0, max(activeRect.minX, rect.minX) - min(activeRect.maxX, rect.maxX))
+                score = (activeRect.midY - rect.midY) + horizontalGap * 2
+            case .down:
+                guard rect.midY > activeRect.midY + 4 else { continue }
+                let horizontalGap = max(0, max(activeRect.minX, rect.minX) - min(activeRect.maxX, rect.maxX))
+                score = (rect.midY - activeRect.midY) + horizontalGap * 2
+            }
+            guard let score else { continue }
+            if best == nil || score < best!.score {
+                best = (paneID, score)
+            }
+        }
+        if let best {
+            model.focusPane(best.paneID)
         }
     }
 
@@ -232,6 +421,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         Task { @MainActor [weak self] in
             do {
                 try await self?.model.createSession(in: workspaceID)
+            } catch {
+                self?.presentError(error.localizedDescription)
+            }
+        }
+    }
+
+    private func splitActivePane(axis: AthenalSplitAxis) {
+        Task { @MainActor [weak self] in
+            do {
+                try await self?.model.splitActivePane(axis: axis)
             } catch {
                 self?.presentError(error.localizedDescription)
             }

@@ -88,13 +88,24 @@ The current development tree implements:
 - an embedded menu-bar Daemon registered as a login item, owning the
   workspace/tab document over a peer-validated Unix socket, with Open Athenal
   and a confirmed Quit that ends local sessions;
+- binary split trees with draggable dividers, pane headers that appear only in
+  split tabs, focus transfer, close-view/close-tab actions, and mirrored panes
+  of one Session;
+- versioned layout persistence (version 1's flat tab list migrates to pane
+  trees), including per-tab focused-pane state;
 - GUI and Daemon lifetime separation: quitting the GUI leaves the Daemon and
   Host alive, and reopening the GUI reconnects to the same sessions.
 
+The focused pane is the only one allowed to send input, terminal responses, or
+PTY resize requests; other mirrored panes render the stream read-only. Today
+mirrored panes attach through the Host's bounded replay journal. The binary
+snapshot protocol remains the next step for exact mirror resynchronisation and
+long-session retention.
+
 Still ahead before 1.0: snapshots/retention (the Host currently keeps a bounded
-in-memory VT replay journal), split trees and mirrored views, notifications,
-profiles, keybinding configuration and Settings, SSH/tmux runners, Sparkle
-updates, and the signed release pipeline.
+in-memory VT replay journal), fresh-snapshot mirror resynchronisation,
+notifications, profiles, keybinding configuration and Settings, multiple
+windows, SSH/tmux runners, Sparkle updates, and the signed release pipeline.
 
 ## Repository and release
 

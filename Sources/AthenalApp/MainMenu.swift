@@ -60,11 +60,19 @@ enum MainMenu {
 
         fileMenu.addItem(.separator())
 
+        let closeView = fileMenu.addItem(
+            withTitle: "Close View",
+            action: #selector(AppDelegate.closeViewFromMenu(_:)),
+            keyEquivalent: "w",
+        )
+        closeView.target = target
+
         let closeTab = fileMenu.addItem(
             withTitle: "Close Tab",
             action: #selector(AppDelegate.closeTabFromMenu(_:)),
             keyEquivalent: "w",
         )
+        closeTab.keyEquivalentModifierMask = [.command, .option]
         closeTab.target = target
 
         let closeWindow = fileMenu.addItem(
@@ -99,6 +107,57 @@ enum MainMenu {
             keyEquivalent: "b",
         )
         toggleSidebar.target = target
+
+        viewMenu.addItem(.separator())
+
+        let splitRight = viewMenu.addItem(
+            withTitle: "Split Right",
+            action: #selector(AppDelegate.splitRightFromMenu(_:)),
+            keyEquivalent: "d",
+        )
+        splitRight.target = target
+
+        let splitDown = viewMenu.addItem(
+            withTitle: "Split Down",
+            action: #selector(AppDelegate.splitDownFromMenu(_:)),
+            keyEquivalent: "d",
+        )
+        splitDown.keyEquivalentModifierMask = [.command, .shift]
+        splitDown.target = target
+
+        let mirrorRight = viewMenu.addItem(
+            withTitle: "Mirror Pane Right",
+            action: #selector(AppDelegate.mirrorRightFromMenu(_:)),
+            keyEquivalent: "d",
+        )
+        mirrorRight.keyEquivalentModifierMask = [.command, .option]
+        mirrorRight.target = target
+
+        let mirrorDown = viewMenu.addItem(
+            withTitle: "Mirror Pane Down",
+            action: #selector(AppDelegate.mirrorDownFromMenu(_:)),
+            keyEquivalent: "d",
+        )
+        mirrorDown.keyEquivalentModifierMask = [.command, .option, .shift]
+        mirrorDown.target = target
+
+        viewMenu.addItem(.separator())
+
+        let leftArrow = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+        let rightArrow = String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
+        let upArrow = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+        let downArrow = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+
+        for (title, action, key) in [
+            ("Focus Pane Left", #selector(AppDelegate.focusLeftFromMenu(_:)), leftArrow),
+            ("Focus Pane Right", #selector(AppDelegate.focusRightFromMenu(_:)), rightArrow),
+            ("Focus Pane Up", #selector(AppDelegate.focusUpFromMenu(_:)), upArrow),
+            ("Focus Pane Down", #selector(AppDelegate.focusDownFromMenu(_:)), downArrow),
+        ] {
+            let item = viewMenu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = [.command, .option]
+            item.target = target
+        }
 
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Window")

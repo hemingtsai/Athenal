@@ -20,12 +20,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController?.newWorkspaceAction(sender)
     }
 
+    @objc func closeViewFromMenu(_ sender: Any?) {
+        windowController?.closeViewAction(sender)
+    }
+
     @objc func closeTabFromMenu(_ sender: Any?) {
         windowController?.closeTabAction(sender)
     }
 
     @objc func toggleSidebarFromMenu(_ sender: Any?) {
         windowController?.toggleSidebarAction(sender)
+    }
+
+    @objc func splitRightFromMenu(_ sender: Any?) {
+        windowController?.splitRightAction(sender)
+    }
+
+    @objc func splitDownFromMenu(_ sender: Any?) {
+        windowController?.splitDownAction(sender)
+    }
+
+    @objc func mirrorRightFromMenu(_ sender: Any?) {
+        windowController?.mirrorRightAction(sender)
+    }
+
+    @objc func mirrorDownFromMenu(_ sender: Any?) {
+        windowController?.mirrorDownAction(sender)
+    }
+
+    @objc func focusLeftFromMenu(_ sender: Any?) {
+        windowController?.focusLeftAction(sender)
+    }
+
+    @objc func focusRightFromMenu(_ sender: Any?) {
+        windowController?.focusRightAction(sender)
+    }
+
+    @objc func focusUpFromMenu(_ sender: Any?) {
+        windowController?.focusUpAction(sender)
+    }
+
+    @objc func focusDownFromMenu(_ sender: Any?) {
+        windowController?.focusDownAction(sender)
     }
 
     private func startLocalSession() {

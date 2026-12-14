@@ -47,14 +47,29 @@ final class AppModel {
         return state.workspaces.first
     }
 
-    var activeSessionID: String? {
-        guard let workspace = selectedWorkspace else { return nil }
-        guard let selected = workspace.selectedTabID, workspace.openTabIDs.contains(selected) else { return nil }
-        return selected
+    var selectedTab: AthenalTab? {
+        selectedWorkspace?.selectedTab
     }
 
-    var openTabs: [String] {
-        selectedWorkspace?.openTabIDs ?? []
+    var activePaneID: UUID? {
+        selectedTab?.focusedPaneID
+    }
+
+    var activePane: AthenalPane? {
+        guard let tab = selectedTab, let paneID = tab.focusedPaneID else { return nil }
+        return tab.panes.first { $0.id == paneID }
+    }
+
+    var activeSessionID: String? {
+        activePane?.sessionID
+    }
+
+    var activeTabID: UUID? {
+        selectedTab?.id
+    }
+
+    var openTabs: [AthenalTab] {
+        selectedWorkspace?.tabs ?? []
     }
 
     func session(_ id: String) -> HostSessionSummary? {
@@ -63,6 +78,17 @@ final class AppModel {
 
     func title(forSession id: String) -> String {
         sessions[id]?.title ?? "Session"
+    }
+
+    func title(forPane pane: AthenalPane) -> String {
+        sessions[pane.sessionID]?.title ?? "Session"
+    }
+
+    func title(forTab tab: AthenalTab) -> String {
+        guard let pane = tab.panes.first(where: { $0.id == tab.focusedPaneID }) ?? tab.panes.first else {
+            return "Empty"
+        }
+        return title(forPane: pane)
     }
 
     func cwd(forSession id: String) -> String {
@@ -89,7 +115,7 @@ final class AppModel {
 
         if !hadSavedState {
             if let workspace = selectedWorkspace,
-               workspace.openTabIDs.isEmpty,
+               workspace.tabs.isEmpty,
                let newest = sessions.values
                    .filter(\.isRunning)
                    .sorted(by: { $0.createdAt > $1.createdAt })
@@ -97,7 +123,7 @@ final class AppModel {
             {
                 openSession(newest.id)
             } else if let workspace = selectedWorkspace,
-                      workspace.openTabIDs.isEmpty,
+                      workspace.tabs.isEmpty,
                       let newest = sessions.values
                           .sorted(by: { $0.createdAt > $1.createdAt })
                           .first
@@ -133,13 +159,25 @@ final class AppModel {
         for index in state.workspaces.indices {
             var workspace = state.workspaces[index]
             workspace.sessionIDs = workspace.sessionIDs.filter { liveIDs.contains($0) }
-            let memberIDs = Set(workspace.sessionIDs)
-            workspace.openTabIDs = workspace.openTabIDs.filter { memberIDs.contains($0) }
-            if let selected = workspace.selectedTabID, !workspace.openTabIDs.contains(selected) {
-                workspace.selectedTabID = workspace.openTabIDs.last
+
+            for tabIndex in workspace.tabs.indices {
+                workspace.tabs[tabIndex].prune(to: liveIDs)
             }
-            if workspace.selectedTabID == nil, !workspace.openTabIDs.isEmpty {
-                workspace.selectedTabID = workspace.openTabIDs.last
+            workspace.tabs.removeAll { $0.panes.isEmpty }
+
+            for tab in workspace.tabs {
+                for pane in tab.panes where !workspace.sessionIDs.contains(pane.sessionID) {
+                    workspace.sessionIDs.append(pane.sessionID)
+                }
+            }
+
+            if let selected = workspace.selectedTabID,
+               !workspace.tabs.contains(where: { $0.id == selected })
+            {
+                workspace.selectedTabID = workspace.tabs.last?.id
+            }
+            if workspace.selectedTabID == nil {
+                workspace.selectedTabID = workspace.tabs.last?.id
             }
             state.workspaces[index] = workspace
         }
@@ -220,74 +258,196 @@ final class AppModel {
         notify()
     }
 
-    // MARK: - Session and tab actions
+    // MARK: - Session, tab, and pane actions
 
-    func createSession(in requestedWorkspaceID: UUID? = nil) async throws {
+    func createSession(in requestedWorkspaceID: UUID? = nil, cwd: String? = nil) async throws {
         let workspaceID = requestedWorkspaceID ?? selectedWorkspace?.id
         guard let workspaceID else { return }
-        let id = UUID()
-        let summary = try await host.createSession(
-            id: id,
-            cwd: NSHomeDirectory(),
-            columns: 100,
-            rows: 30,
-        )
-        sessions[summary.id] = summary
+        let summary = try await createHostSession(cwd: cwd ?? NSHomeDirectory())
         guard let index = state.workspaces.firstIndex(where: { $0.id == workspaceID }) else { return }
         if !state.workspaces[index].sessionIDs.contains(summary.id) {
             state.workspaces[index].sessionIDs.append(summary.id)
         }
-        if !state.workspaces[index].openTabIDs.contains(summary.id) {
-            state.workspaces[index].openTabIDs.append(summary.id)
-        }
-        state.workspaces[index].selectedTabID = summary.id
+        let tab = AthenalTab(sessionID: summary.id)
+        state.workspaces[index].tabs.append(tab)
+        state.workspaces[index].selectedTabID = tab.id
         state.workspaces[index].isExpanded = true
         state.selectedWorkspaceID = workspaceID
         persist()
         notify()
     }
 
+    /// Creates a local session and splits the focused pane. The new session
+    /// starts in the focused session's working directory and receives focus.
+    func splitActivePane(axis: AthenalSplitAxis) async throws {
+        guard let tab = selectedTab,
+              let paneID = tab.focusedPaneID,
+              let focusedPane = tab.panes.first(where: { $0.id == paneID })
+        else { return }
+        let cwd = cwd(forSession: focusedPane.sessionID)
+        let summary = try await createHostSession(cwd: cwd)
+        guard let workspaceIndex = selectedWorkspaceIndex,
+              let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == tab.id })
+        else { return }
+        if !state.workspaces[workspaceIndex].sessionIDs.contains(summary.id) {
+            state.workspaces[workspaceIndex].sessionIDs.append(summary.id)
+        }
+        var updated = state.workspaces[workspaceIndex].tabs[tabIndex]
+        let newPane = AthenalPane(sessionID: summary.id)
+        guard updated.split(paneID: paneID, axis: axis, with: newPane) else { return }
+        state.workspaces[workspaceIndex].tabs[tabIndex] = updated
+        state.workspaces[workspaceIndex].selectedTabID = updated.id
+        state.workspaces[workspaceIndex].isExpanded = true
+        persist()
+        notify()
+    }
+
+    /// Adds another view of the focused session next to it. Both panes remain
+    /// attached to the same Session.
+    func mirrorActivePane(axis: AthenalSplitAxis) {
+        guard let tab = selectedTab,
+              let paneID = tab.focusedPaneID,
+              let focusedPane = tab.panes.first(where: { $0.id == paneID }),
+              let workspaceIndex = selectedWorkspaceIndex,
+              let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == tab.id })
+        else { return }
+        var updated = state.workspaces[workspaceIndex].tabs[tabIndex]
+        let mirror = AthenalPane(sessionID: focusedPane.sessionID)
+        guard updated.split(paneID: paneID, axis: axis, with: mirror) else { return }
+        state.workspaces[workspaceIndex].tabs[tabIndex] = updated
+        state.workspaces[workspaceIndex].selectedTabID = updated.id
+        state.workspaces[workspaceIndex].isExpanded = true
+        persist()
+        notify()
+    }
+
     func openSession(_ sessionID: String) {
-        guard let index = state.workspaces.firstIndex(where: { $0.sessionIDs.contains(sessionID) }) else {
-            return
+        guard sessions[sessionID] != nil,
+              let workspaceIndex = state.workspaces.firstIndex(where: { $0.sessionIDs.contains(sessionID) })
+        else { return }
+        var workspace = state.workspaces[workspaceIndex]
+        workspace.isExpanded = true
+
+        if let selected = workspace.selectedTab,
+           selected.panes.contains(where: { $0.sessionID == sessionID })
+        {
+            // Already visible in the selected tab.
+        } else if let existing = workspace.tabs.first(where: { $0.panes.contains(where: { $0.sessionID == sessionID }) }) {
+            workspace.selectedTabID = existing.id
+        } else {
+            let tab = AthenalTab(sessionID: sessionID)
+            workspace.tabs.append(tab)
+            workspace.selectedTabID = tab.id
         }
-        state.workspaces[index].isExpanded = true
-        if !state.workspaces[index].openTabIDs.contains(sessionID) {
-            state.workspaces[index].openTabIDs.append(sessionID)
-        }
-        state.workspaces[index].selectedTabID = sessionID
-        state.selectedWorkspaceID = state.workspaces[index].id
+        state.workspaces[workspaceIndex] = workspace
+        state.selectedWorkspaceID = workspace.id
         persist()
         notify()
     }
 
-    func selectTab(_ sessionID: String) {
-        guard let workspaceID = selectedWorkspace?.id,
-              let index = state.workspaces.firstIndex(where: { $0.id == workspaceID }),
-              state.workspaces[index].openTabIDs.contains(sessionID)
+    func selectTab(_ tabID: UUID) {
+        guard let workspaceIndex = selectedWorkspaceIndex,
+              let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == tabID })
         else { return }
-        state.workspaces[index].selectedTabID = sessionID
+        var workspace = state.workspaces[workspaceIndex]
+        workspace.selectedTabID = tabID
+        if workspace.tabs[tabIndex].focusedPaneID == nil,
+           let firstPane = workspace.tabs[tabIndex].panes.first
+        {
+            workspace.tabs[tabIndex].selectedPaneID = firstPane.id
+        }
+        state.workspaces[workspaceIndex] = workspace
         persist()
         notify()
     }
 
-    func closeTab(_ sessionID: String) {
-        guard let workspaceID = selectedWorkspace?.id,
-              let index = state.workspaces.firstIndex(where: { $0.id == workspaceID })
+    func closeTab(_ tabID: UUID) {
+        guard let workspaceIndex = selectedWorkspaceIndex,
+              let position = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == tabID })
         else { return }
-        if let position = state.workspaces[index].openTabIDs.firstIndex(of: sessionID) {
-            state.workspaces[index].openTabIDs.remove(at: position)
-            if state.workspaces[index].selectedTabID == sessionID {
-                let remaining = state.workspaces[index].openTabIDs
-                if remaining.isEmpty {
-                    state.workspaces[index].selectedTabID = nil
-                } else {
-                    state.workspaces[index].selectedTabID = remaining[min(position, remaining.count - 1)]
-                }
+        var workspace = state.workspaces[workspaceIndex]
+        workspace.tabs.remove(at: position)
+        if workspace.selectedTabID == tabID {
+            if workspace.tabs.isEmpty {
+                workspace.selectedTabID = nil
+            } else {
+                workspace.selectedTabID = workspace.tabs[min(position, workspace.tabs.count - 1)].id
             }
         }
+        state.workspaces[workspaceIndex] = workspace
         persist()
         notify()
+    }
+
+    /// Closing the focused view removes only that pane. A tab whose last pane
+    /// is closed is removed as well; the Session itself is never ended here.
+    func closeActivePane() {
+        guard let tab = selectedTab, let paneID = tab.focusedPaneID else { return }
+        closePane(paneID)
+    }
+
+    func closePane(_ paneID: UUID) {
+        guard let workspaceIndex = selectedWorkspaceIndex,
+              let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == selectedTab?.id })
+        else { return }
+        var workspace = state.workspaces[workspaceIndex]
+        var tab = workspace.tabs[tabIndex]
+        guard tab.panes.contains(where: { $0.id == paneID }) else { return }
+        tab.removePane(paneID)
+        if tab.panes.isEmpty {
+            workspace.tabs.remove(at: tabIndex)
+            if workspace.selectedTabID == tab.id {
+                if workspace.tabs.isEmpty {
+                    workspace.selectedTabID = nil
+                } else {
+                    workspace.selectedTabID = workspace.tabs[min(tabIndex, workspace.tabs.count - 1)].id
+                }
+            }
+        } else {
+            workspace.tabs[tabIndex] = tab
+        }
+        state.workspaces[workspaceIndex] = workspace
+        persist()
+        notify()
+    }
+
+    func focusPane(_ paneID: UUID) {
+        guard let workspaceIndex = selectedWorkspaceIndex,
+              let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == selectedTab?.id }),
+              state.workspaces[workspaceIndex].tabs[tabIndex].panes.contains(where: { $0.id == paneID })
+        else { return }
+        if state.workspaces[workspaceIndex].tabs[tabIndex].selectedPaneID == paneID { return }
+        state.workspaces[workspaceIndex].tabs[tabIndex].selectedPaneID = paneID
+        persist()
+        notify()
+    }
+
+    func updateSplitRatio(splitID: UUID, ratio: Double) {
+        guard let workspaceIndex = selectedWorkspaceIndex,
+              let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == selectedTab?.id })
+        else { return }
+        var tab = state.workspaces[workspaceIndex].tabs[tabIndex]
+        guard tab.updateSplitRatio(splitID: splitID, ratio: ratio) else { return }
+        state.workspaces[workspaceIndex].tabs[tabIndex] = tab
+        persist()
+    }
+
+    // MARK: - Host session helpers
+
+    private var selectedWorkspaceIndex: Int? {
+        guard let workspace = selectedWorkspace else { return nil }
+        return state.workspaces.firstIndex(where: { $0.id == workspace.id })
+    }
+
+    private func createHostSession(cwd: String) async throws -> HostSessionSummary {
+        let summary = try await host.createSession(
+            id: UUID(),
+            cwd: cwd,
+            columns: 100,
+            rows: 30,
+        )
+        sessions[summary.id] = summary
+        return summary
     }
 
     // MARK: - Terminal metadata

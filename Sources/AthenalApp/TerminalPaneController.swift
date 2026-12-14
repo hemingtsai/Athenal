@@ -2,6 +2,27 @@ import AppKit
 import AthenalCore
 import GhosttyTerminal
 
+final class TerminalIOGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var authoritative: Bool
+
+    init(authoritative: Bool) {
+        self.authoritative = authoritative
+    }
+
+    func setAuthoritative(_ value: Bool) {
+        lock.lock()
+        authoritative = value
+        lock.unlock()
+    }
+
+    func canSend() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return authoritative
+    }
+}
+
 /// One attached terminal view. The view is detached (but the process and
 /// Session Host session keep running) when its tab closes or its window goes
 /// away.
@@ -16,6 +37,7 @@ final class TerminalPaneController: NSViewController,
     private let viewID = UUID().uuidString
     private let terminalSession: InMemoryTerminalSession
     private let sink: TerminalSink
+    private let ioGate: TerminalIOGate
     private let terminalView = TerminalView(frame: .zero)
     // Athenal owns the application-level Command shortcuts (new tab, close,
     // splits, workspace navigation). Ghostty's macOS defaults bind many of the
@@ -46,18 +68,30 @@ final class TerminalPaneController: NSViewController,
     private var attached = false
     private var detached = false
     private var visible = true
+    private var isAuthoritative: Bool
 
-    init(host: HostClient, sessionID: String, columns: Int = 100, rows: Int = 30) {
+    init(
+        host: HostClient,
+        sessionID: String,
+        columns: Int = 100,
+        rows: Int = 30,
+        authoritative: Bool = true,
+    ) {
         self.host = host
         self.sessionID = sessionID
         self.columns = max(1, columns)
         self.rows = max(1, rows)
+        self.isAuthoritative = authoritative
 
+        let gate = TerminalIOGate(authoritative: authoritative)
+        ioGate = gate
         let session = InMemoryTerminalSession(
             write: { data in
+                guard gate.canSend() else { return }
                 host.input(sessionID: sessionID, data: data)
             },
             resize: { viewport in
+                guard gate.canSend() else { return }
                 host.resize(
                     sessionID: sessionID,
                     columns: Int(viewport.columns),
@@ -111,6 +145,17 @@ final class TerminalPaneController: NSViewController,
         view.isHidden = !visible
         if isViewLoaded {
             terminalView.setSurfaceVisible(visible)
+        }
+    }
+
+    /// Mirrored views still render the same stream but only the focused pane
+    /// may send input, terminal responses, or PTY resize requests.
+    func setAuthoritative(_ value: Bool) {
+        guard isAuthoritative != value else { return }
+        isAuthoritative = value
+        ioGate.setAuthoritative(value)
+        if value {
+            host.resize(sessionID: sessionID, columns: columns, rows: rows)
         }
     }
 

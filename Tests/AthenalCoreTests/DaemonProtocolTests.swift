@@ -51,8 +51,6 @@ final class DaemonProtocolTests: XCTestCase {
                     name: "Work",
                     sortOrder: 1,
                     sessionIDs: ["session"],
-                    openTabIDs: ["session"],
-                    selectedTabID: "session",
                 ),
             ],
             selectedWorkspaceID: nil,

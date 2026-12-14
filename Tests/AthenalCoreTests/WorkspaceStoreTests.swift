@@ -20,12 +20,13 @@ final class WorkspaceStoreTests: XCTestCase {
         let (store, directory) = temporaryStore()
         defer { try? FileManager.default.removeItem(at: directory) }
 
+        let tab = AthenalTab(sessionID: "s2")
         let general = AthenalWorkspace(
             name: "General",
             sortOrder: 0,
             sessionIDs: ["s1", "s2"],
-            openTabIDs: ["s2"],
-            selectedTabID: "s2",
+            tabs: [tab],
+            selectedTabID: tab.id,
         )
         let work = AthenalWorkspace(name: "Work", sortOrder: 1)
         let state = AthenalUIState(
@@ -36,6 +37,56 @@ final class WorkspaceStoreTests: XCTestCase {
         try store.save(state)
         let loaded = try XCTUnwrap(try store.load())
         XCTAssertEqual(loaded, state)
+    }
+
+    func testDecodesVersionOneTabLayouts() throws {
+        let (store, directory) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let workspaceID = UUID()
+        let json = """
+        {
+          "version": 1,
+          "workspaces": [
+            {
+              "id": "\(workspaceID.uuidString)",
+              "name": "Legacy",
+              "sortOrder": 0,
+              "sessionIDs": ["s1", "s2"],
+              "openTabIDs": ["s2"],
+              "selectedTabID": "s2",
+              "isExpanded": true
+            }
+          ],
+          "selectedWorkspaceID": "\(workspaceID.uuidString)"
+        }
+        """
+        try Data(json.utf8).write(to: store.fileURL)
+
+        let loaded = try XCTUnwrap(try store.load())
+        let workspace = try XCTUnwrap(loaded.workspaces.first)
+        XCTAssertEqual(workspace.tabs.count, 1)
+        XCTAssertEqual(workspace.tabs.first?.panes.first?.sessionID, "s2")
+        XCTAssertEqual(workspace.selectedTabID, workspace.tabs.first?.id)
+    }
+
+    func testSplitAndRemovePaneKeepsMirrorableTreeValid() {
+        var tab = AthenalTab(sessionID: "one")
+        let firstPane = tab.panes[0]
+        let second = AthenalPane(sessionID: "two")
+        XCTAssertTrue(tab.split(paneID: firstPane.id, axis: .horizontal, with: second))
+        XCTAssertEqual(tab.layout.paneIDs, [firstPane.id, second.id])
+        XCTAssertEqual(tab.selectedPaneID, second.id)
+
+        XCTAssertTrue(tab.removePane(firstPane.id))
+        XCTAssertEqual(tab.layout.paneIDs, [second.id])
+        XCTAssertEqual(tab.selectedPaneID, second.id)
+
+        tab.split(paneID: second.id, axis: .vertical, with: AthenalPane(sessionID: "two"))
+        tab.prune(to: ["two"])
+        XCTAssertEqual(tab.panes.count, 2)
+        XCTAssertEqual(Set(tab.layout.paneIDs), Set(tab.panes.map(\.id)))
     }
 
     func testSaveReplacesPreviousState() throws {

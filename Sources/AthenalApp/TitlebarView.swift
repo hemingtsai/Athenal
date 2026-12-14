@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 final class TitlebarTabView: NSView {
-    let sessionID: String
+    let tabID: UUID
     var title: String {
         didSet {
             setAccessibilityLabel("Tab: \(title)")
@@ -20,8 +20,8 @@ final class TitlebarTabView: NSView {
 
     override var isFlipped: Bool { true }
 
-    init(sessionID: String, title: String, isActive: Bool) {
-        self.sessionID = sessionID
+    init(tabID: UUID, title: String, isActive: Bool) {
+        self.tabID = tabID
         self.title = title
         self.isActive = isActive
         super.init(frame: .zero)
@@ -136,8 +136,8 @@ final class TitlebarTabView: NSView {
 final class TitlebarView: NSView {
     var onToggleSidebar: (() -> Void)?
     var onNewSession: (() -> Void)?
-    var onSelectTab: ((String) -> Void)?
-    var onCloseTab: ((String) -> Void)?
+    var onSelectTab: ((UUID) -> Void)?
+    var onCloseTab: ((UUID) -> Void)?
     var onRenameWorkspace: (() -> Void)?
 
     private let toggleButton = athenalSymbolButton(
@@ -168,8 +168,8 @@ final class TitlebarView: NSView {
         color: AthenalColor.textSecondary,
     )
     private var tabViews: [TitlebarTabView] = []
-    private var currentTabs: [(id: String, title: String)] = []
-    private var activeTabID: String?
+    private var currentTabs: [(id: UUID, title: String)] = []
+    private var activeTabID: UUID?
 
     override var isFlipped: Bool { true }
 
@@ -199,7 +199,7 @@ final class TitlebarView: NSView {
         onNewSession?()
     }
 
-    func update(workspaceName: String, tabs: [(id: String, title: String)], activeTabID: String?) {
+    func update(workspaceName: String, tabs: [(id: UUID, title: String)], activeTabID: UUID?) {
         workspaceLabel.stringValue = workspaceName
         self.currentTabs = tabs
         self.activeTabID = activeTabID
@@ -214,7 +214,7 @@ final class TitlebarView: NSView {
         }
         tabViews = visibleTabs.map { tab in
             let view = TitlebarTabView(
-                sessionID: tab.id,
+                tabID: tab.id,
                 title: tab.title,
                 isActive: tab.id == activeTabID,
             )

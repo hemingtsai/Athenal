@@ -53,9 +53,10 @@ Daemon owns the Workspace document, appears in the menu bar, and can reopen the
 GUI while local Sessions keep running.
 
 The development app currently includes the custom Athenal window shell, a
-Workspace → Session sidebar, titlebar tabs, the status bar, a detached
-per-user Session Host, a menu-bar Daemon, and Daemon-owned workspace state.
-The remaining 1.0 work is tracked in the milestones of this repository.
+Workspace → Session sidebar, titlebar tabs, split panes with draggable
+dividing lines, mirrored pane views, a status bar, a detached per-user Session
+Host, a menu-bar Daemon, and Daemon-owned workspace state. The remaining 1.0
+work is tracked in the milestones of this repository.
 
 ## License
 

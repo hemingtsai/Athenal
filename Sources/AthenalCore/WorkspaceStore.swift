@@ -1,5 +1,234 @@
 import Foundation
 
+public enum AthenalSplitAxis: String, Codable, Sendable, Equatable {
+    /// Children are arranged left to right.
+    case horizontal
+    /// Children are arranged top to bottom.
+    case vertical
+}
+
+public struct AthenalPane: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var sessionID: String
+
+    public init(id: UUID = UUID(), sessionID: String) {
+        self.id = id
+        self.sessionID = sessionID
+    }
+}
+
+/// A binary split tree. Pane nodes reference `AthenalPane.id`, so the same
+/// Session can be shown by several panes and tabs without conflating views.
+public indirect enum AthenalLayoutNode: Codable, Sendable, Equatable {
+    case pane(UUID)
+    case split(
+        id: UUID,
+        axis: AthenalSplitAxis,
+        ratio: Double,
+        first: AthenalLayoutNode,
+        second: AthenalLayoutNode,
+    )
+
+    public var paneIDs: [UUID] {
+        switch self {
+        case let .pane(id):
+            [id]
+        case let .split(_, _, _, first, second):
+            first.paneIDs + second.paneIDs
+        }
+    }
+
+    public func containsPane(_ target: UUID) -> Bool {
+        paneIDs.contains(target)
+    }
+
+    public func replacingPane(_ target: UUID, with replacement: AthenalLayoutNode) -> AthenalLayoutNode {
+        switch self {
+        case let .pane(id):
+            id == target ? replacement : self
+        case let .split(id, axis, ratio, first, second):
+            .split(
+                id: id,
+                axis: axis,
+                ratio: ratio,
+                first: first.replacingPane(target, with: replacement),
+                second: second.replacingPane(target, with: replacement),
+            )
+        }
+    }
+
+    /// Removes a pane and collapses the parent split into the remaining child.
+    /// Returns nil when the removed pane was the only pane in the tab.
+    public func removingPane(_ target: UUID) -> AthenalLayoutNode? {
+        switch self {
+        case let .pane(id):
+            return id == target ? nil : self
+        case let .split(id, axis, ratio, first, second):
+            guard first.containsPane(target) || second.containsPane(target) else { return self }
+            let newFirst = first.removingPane(target)
+            let newSecond = second.removingPane(target)
+            switch (newFirst, newSecond) {
+            case let (first?, second?):
+                return .split(id: id, axis: axis, ratio: ratio, first: first, second: second)
+            case let (first?, nil):
+                return first
+            case let (nil, second?):
+                return second
+            case (nil, nil):
+                return nil
+            }
+        }
+    }
+
+    public func updatingRatio(splitID: UUID, ratio: Double) -> AthenalLayoutNode {
+        switch self {
+        case .pane:
+            return self
+        case let .split(id, axis, currentRatio, first, second):
+            if id == splitID {
+                return .split(id: id, axis: axis, ratio: ratio, first: first, second: second)
+            }
+            return .split(
+                id: id,
+                axis: axis,
+                ratio: currentRatio,
+                first: first.updatingRatio(splitID: splitID, ratio: ratio),
+                second: second.updatingRatio(splitID: splitID, ratio: ratio),
+            )
+        }
+    }
+
+    /// Drops dangling pane references after decoding or after a session exits.
+    public func pruned(to paneIDs: Set<UUID>) -> AthenalLayoutNode? {
+        switch self {
+        case let .pane(id):
+            return paneIDs.contains(id) ? self : nil
+        case let .split(id, axis, ratio, first, second):
+            let newFirst = first.pruned(to: paneIDs)
+            let newSecond = second.pruned(to: paneIDs)
+            switch (newFirst, newSecond) {
+            case let (first?, second?):
+                return .split(id: id, axis: axis, ratio: ratio, first: first, second: second)
+            case let (first?, nil):
+                return first
+            case let (nil, second?):
+                return second
+            case (nil, nil):
+                return nil
+            }
+        }
+    }
+
+}
+
+public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var panes: [AthenalPane]
+    public var layout: AthenalLayoutNode
+    public var selectedPaneID: UUID?
+
+    public init(
+        id: UUID = UUID(),
+        panes: [AthenalPane],
+        layout: AthenalLayoutNode,
+        selectedPaneID: UUID? = nil,
+    ) {
+        self.id = id
+        self.panes = panes
+        self.layout = layout
+        self.selectedPaneID = selectedPaneID ?? panes.first?.id
+    }
+
+    public init(sessionID: String, paneID: UUID = UUID(), tabID: UUID = UUID()) {
+        let pane = AthenalPane(id: paneID, sessionID: sessionID)
+        self.init(id: tabID, panes: [pane], layout: .pane(pane.id), selectedPaneID: pane.id)
+    }
+
+    public var focusedPaneID: UUID? {
+        if let selectedPaneID, panes.contains(where: { $0.id == selectedPaneID }) {
+            return selectedPaneID
+        }
+        return panes.first?.id
+    }
+
+    public func pane(for sessionID: String) -> AthenalPane? {
+        panes.first { $0.sessionID == sessionID }
+    }
+
+    @discardableResult
+    public mutating func split(
+        paneID: UUID,
+        axis: AthenalSplitAxis,
+        with newPane: AthenalPane,
+        ratio: Double = 0.5,
+    ) -> Bool {
+        guard panes.contains(where: { $0.id == paneID }) else { return false }
+        let replacement: AthenalLayoutNode = .split(
+            id: UUID(),
+            axis: axis,
+            ratio: min(0.9, max(0.1, ratio)),
+            first: .pane(paneID),
+            second: .pane(newPane.id),
+        )
+        layout = layout.replacingPane(paneID, with: replacement)
+        panes.append(newPane)
+        selectedPaneID = newPane.id
+        return true
+    }
+
+    /// Returns true when the pane was present. Removing the last pane leaves a
+    /// tab with no panes; the app removes such a tab.
+    @discardableResult
+    public mutating func removePane(_ paneID: UUID) -> Bool {
+        guard panes.contains(where: { $0.id == paneID }) else { return false }
+        if let newLayout = layout.removingPane(paneID) {
+            layout = newLayout
+        }
+        panes.removeAll { $0.id == paneID }
+        if selectedPaneID == paneID {
+            selectedPaneID = panes.first?.id
+        }
+        return true
+    }
+
+    public mutating func updateSplitRatio(splitID: UUID, ratio: Double) -> Bool {
+        let clamped = min(0.9, max(0.1, ratio))
+        let updated = layout.updatingRatio(splitID: splitID, ratio: clamped)
+        guard updated != layout else { return false }
+        layout = updated
+        return true
+    }
+
+    public mutating func prune(to sessionIDs: Set<String>) {
+        for pane in panes where !sessionIDs.contains(pane.sessionID) {
+            removePane(pane.id)
+        }
+        guard !panes.isEmpty else {
+            panes = []
+            selectedPaneID = nil
+            return
+        }
+
+        let knownPaneIDs = Set(panes.map(\.id))
+        let sanitized = layout.pruned(to: knownPaneIDs)
+        layout = sanitized ?? .pane(panes[0].id)
+
+        // Panes that are not represented in the tree can never be focused.
+        let referenced = Set(layout.paneIDs)
+        panes.removeAll { !referenced.contains($0.id) }
+        if panes.isEmpty {
+            selectedPaneID = nil
+            return
+        }
+        if layout.paneIDs.isEmpty {
+            layout = .pane(panes[0].id)
+        }
+        if selectedPaneID == nil || !panes.contains(where: { $0.id == selectedPaneID }) {
+            selectedPaneID = panes.first?.id
+        }
+    }
+}
+
 /// A local group of sessions. Workspaces are private to this installation and
 /// are not synchronised. Session membership is ordered.
 public struct AthenalWorkspace: Codable, Sendable, Equatable, Identifiable {
@@ -7,8 +236,8 @@ public struct AthenalWorkspace: Codable, Sendable, Equatable, Identifiable {
     public var name: String
     public var sortOrder: Int
     public var sessionIDs: [String]
-    public var openTabIDs: [String]
-    public var selectedTabID: String?
+    public var tabs: [AthenalTab]
+    public var selectedTabID: UUID?
     public var isExpanded: Bool
     public var createdAt: Date
 
@@ -17,8 +246,8 @@ public struct AthenalWorkspace: Codable, Sendable, Equatable, Identifiable {
         name: String,
         sortOrder: Int = 0,
         sessionIDs: [String] = [],
-        openTabIDs: [String] = [],
-        selectedTabID: String? = nil,
+        tabs: [AthenalTab] = [],
+        selectedTabID: UUID? = nil,
         isExpanded: Bool = true,
         createdAt: Date = Date(),
     ) {
@@ -26,22 +255,77 @@ public struct AthenalWorkspace: Codable, Sendable, Equatable, Identifiable {
         self.name = name
         self.sortOrder = sortOrder
         self.sessionIDs = sessionIDs
-        self.openTabIDs = openTabIDs
+        self.tabs = tabs
         self.selectedTabID = selectedTabID
         self.isExpanded = isExpanded
         self.createdAt = createdAt
     }
+
+    public var selectedTab: AthenalTab? {
+        if let selectedTabID, let tab = tabs.first(where: { $0.id == selectedTabID }) {
+            return tab
+        }
+        return tabs.first
+    }
+
+    public var selectedPane: AthenalPane? {
+        guard let selectedTab else { return nil }
+        guard let paneID = selectedTab.focusedPaneID else { return nil }
+        return selectedTab.panes.first { $0.id == paneID }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, sortOrder, sessionIDs, tabs, selectedTabID, isExpanded, createdAt
+        case openTabIDs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        sortOrder = try container.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
+        sessionIDs = try container.decodeIfPresent([String].self, forKey: .sessionIDs) ?? []
+        isExpanded = try container.decodeIfPresent(Bool.self, forKey: .isExpanded) ?? true
+        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+
+        if let decodedTabs = try container.decodeIfPresent([AthenalTab].self, forKey: .tabs) {
+            tabs = decodedTabs
+            selectedTabID = try container
+                .decodeIfPresent(String.self, forKey: .selectedTabID)
+                .flatMap(UUID.init(uuidString:))
+        } else {
+            // Version 1 stored one session id per tab and had no pane tree.
+            let legacyOpen = try container.decodeIfPresent([String].self, forKey: .openTabIDs) ?? []
+            let legacySelected = try container.decodeIfPresent(String.self, forKey: .selectedTabID)
+            let migrated = legacyOpen.map { AthenalTab(sessionID: $0) }
+            tabs = migrated
+            selectedTabID = legacySelected.flatMap { sessionID in
+                migrated.first { $0.panes.contains(where: { $0.sessionID == sessionID }) }?.id
+            } ?? migrated.last?.id
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(sortOrder, forKey: .sortOrder)
+        try container.encode(sessionIDs, forKey: .sessionIDs)
+        try container.encode(tabs, forKey: .tabs)
+        try container.encodeIfPresent(selectedTabID, forKey: .selectedTabID)
+        try container.encode(isExpanded, forKey: .isExpanded)
+        try container.encode(createdAt, forKey: .createdAt)
+    }
 }
 
-/// The GUI-owned window/workspace layout document. It is an interim home for
-/// workspace metadata until the Daemon owns all persistent state.
+/// The Daemon-owned workspace/window layout document.
 public struct AthenalUIState: Codable, Sendable, Equatable {
     public var version: Int
     public var workspaces: [AthenalWorkspace]
     public var selectedWorkspaceID: UUID?
 
     public init(
-        version: Int = 1,
+        version: Int = 2,
         workspaces: [AthenalWorkspace] = [],
         selectedWorkspaceID: UUID? = nil,
     ) {
@@ -67,7 +351,11 @@ public struct AthenalWorkspaceStore: Sendable {
             return nil
         }
         let data = try Data(contentsOf: fileURL)
-        return try JSONDecoder().decode(AthenalUIState.self, from: data)
+        var state = try JSONDecoder().decode(AthenalUIState.self, from: data)
+        if state.version < 2 {
+            state.version = 2
+        }
+        return state
     }
 
     public func save(_ state: AthenalUIState) throws {
