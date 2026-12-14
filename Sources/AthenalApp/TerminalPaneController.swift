@@ -1,0 +1,148 @@
+import AppKit
+import AthenalCore
+import GhosttyTerminal
+
+/// One attached terminal view. The view is detached (but the process and
+/// Session Host session keep running) when its tab closes or its window goes
+/// away.
+@MainActor
+final class TerminalPaneController: NSViewController,
+    TerminalSurfaceTitleDelegate,
+    TerminalSurfaceGridResizeDelegate,
+    TerminalSurfacePwdDelegate
+{
+    let sessionID: String
+    private let host: HostClient
+    private let viewID = UUID().uuidString
+    private let terminalSession: InMemoryTerminalSession
+    private let sink: TerminalSink
+    private let terminalView = TerminalView(frame: .zero)
+    // Athenal owns the application-level Command shortcuts (new tab, close,
+    // splits, workspace navigation). Ghostty's macOS defaults bind many of the
+    // same chords inside the terminal surface, so start from an empty binding
+    // table and add back only the terminal-local actions Athenal still wants
+    // Ghostty to perform.
+    private let controller = TerminalController { builder in
+        builder.withBackgroundOpacity(1)
+        builder.withWindowPaddingX(12)
+        builder.withWindowPaddingY(10)
+        builder.withCustom("keybind", "clear")
+        builder.withCustom("keybind", "super+c=copy_to_clipboard:mixed")
+        builder.withCustom("keybind", "super+v=paste_from_clipboard")
+        builder.withCustom("keybind", "super+a=select_all")
+        builder.withCustom("keybind", "super+==increase_font_size:1")
+        builder.withCustom("keybind", "super++=increase_font_size:1")
+        builder.withCustom("keybind", "super+-=decrease_font_size:1")
+        builder.withCustom("keybind", "super+0=reset_font_size")
+        builder.withCustom("keybind", "super+k=clear_screen")
+    }
+
+    var onTitleChange: ((String) -> Void)?
+    var onCwdChange: ((String) -> Void)?
+    var onGridSizeChange: ((Int, Int) -> Void)?
+
+    private(set) var columns: Int
+    private(set) var rows: Int
+    private var attached = false
+    private var detached = false
+    private var visible = true
+
+    init(host: HostClient, sessionID: String, columns: Int = 100, rows: Int = 30) {
+        self.host = host
+        self.sessionID = sessionID
+        self.columns = max(1, columns)
+        self.rows = max(1, rows)
+
+        let session = InMemoryTerminalSession(
+            write: { data in
+                host.input(sessionID: sessionID, data: data)
+            },
+            resize: { viewport in
+                host.resize(
+                    sessionID: sessionID,
+                    columns: Int(viewport.columns),
+                    rows: Int(viewport.rows),
+                )
+            },
+        )
+        terminalSession = session
+        sink = TerminalSink(terminal: session)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func loadView() {
+        view = FlippedView()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+
+        terminalView.translatesAutoresizingMaskIntoConstraints = false
+        terminalView.controller = controller
+        terminalView.configuration = TerminalSurfaceOptions(backend: .inMemory(terminalSession))
+        terminalView.delegate = self
+        terminalView.setAccessibilityIdentifier("terminal.surface")
+        terminalView.setAccessibilityLabel("Terminal")
+        view.addSubview(terminalView)
+
+        NSLayoutConstraint.activate([
+            terminalView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            terminalView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            terminalView.topAnchor.constraint(equalTo: view.topAnchor),
+            terminalView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+
+        if !attached {
+            attached = true
+            host.attach(sessionID: sessionID, viewID: viewID, sink: sink)
+        }
+        if !visible {
+            terminalView.setSurfaceVisible(false)
+        }
+    }
+
+    func setVisible(_ visible: Bool) {
+        self.visible = visible
+        view.isHidden = !visible
+        if isViewLoaded {
+            terminalView.setSurfaceVisible(visible)
+        }
+    }
+
+    func focus() {
+        guard visible, isViewLoaded, view.window != nil else { return }
+        view.window?.makeFirstResponder(terminalView)
+    }
+
+    func detach() {
+        guard !detached else { return }
+        detached = true
+        if attached {
+            host.detach(viewID: viewID)
+        }
+        if isViewLoaded {
+            terminalView.delegate = nil
+        }
+    }
+
+    // MARK: - TerminalSurface delegates
+
+    func terminalDidChangeTitle(_ title: String) {
+        onTitleChange?(title)
+    }
+
+    func terminalDidResize(_ size: TerminalGridMetrics) {
+        columns = Int(size.columns)
+        rows = Int(size.rows)
+        onGridSizeChange?(columns, rows)
+    }
+
+    func terminalDidChangeWorkingDirectory(_ path: String) {
+        onCwdChange?(path)
+    }
+}

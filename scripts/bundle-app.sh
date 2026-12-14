@@ -1,0 +1,33 @@
+#!/bin/zsh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CONFIG="${1:-debug}"
+BUILD_FLAGS=()
+if [[ -n "${ATHENAL_SWIFT_BUILD_FLAGS:-}" ]]; then
+  BUILD_FLAGS=(${=ATHENAL_SWIFT_BUILD_FLAGS})
+fi
+
+cd "$ROOT"
+swift build -c "$CONFIG" "${BUILD_FLAGS[@]}"
+BIN_PATH="$(swift build -c "$CONFIG" "${BUILD_FLAGS[@]}" --show-bin-path)"
+
+APP="$ROOT/dist/Athenal.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
+
+cp "$BIN_PATH/Athenal" "$APP/Contents/MacOS/Athenal"
+cp "$BIN_PATH/athenal-pty-exec" "$APP/Contents/Helpers/athenal-pty-exec"
+cp "$ROOT/Support/Info.plist" "$APP/Contents/Info.plist"
+
+for bundle in "$BIN_PATH"/*_GhosttyTerminal.bundle; do
+  [[ -d "$bundle" ]] || continue
+  cp -R "$bundle" "$APP/Contents/Resources/"
+done
+
+# A local, ad-hoc signature is enough for development and lets macOS treat the
+# assembled bundle as a real application. Release signing is performed by the
+# dedicated release workflow with Developer ID credentials.
+codesign --force --deep --sign - "$APP" >/dev/null
+
+echo "Built $APP"

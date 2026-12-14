@@ -76,6 +76,23 @@ Session Host (one process per logged-in user)
   bounded and contain no terminal content. Diagnostics export is explicit.
 - Database migrations are versioned and take a recovery copy before running.
 
+## Implementation status
+
+The current development tree implements:
+
+- the Athenal application bundle, custom titlebar, collapsible Workspace →
+  Session sidebar, titlebar tabs, status bar, and empty-workspace state;
+- a detached Session Host reached over a user-only Unix socket, with a
+  `posix_spawn` PTY helper, session create/list/attach/detach/input/resize/end,
+  title/cwd metadata, and graceful process-exit events;
+- a persisted workspace/tab state store and GUI-owned workspace tree.
+
+Still ahead before 1.0: the menu-bar Daemon and its ownership of persistent
+state, snapshots/retention (the Host currently keeps a bounded in-memory VT
+replay journal), split trees and mirrored views, notifications, profiles,
+keybinding configuration, SSH/tmux runners, Sparkle updates, and release
+signing/notarisation.
+
 ## Repository and release
 
 - Public repository: `hemingtsai/Athenal`. All commits use

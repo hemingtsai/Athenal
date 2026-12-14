@@ -1,0 +1,445 @@
+import AppKit
+import AthenalCore
+
+struct SidebarSessionItem {
+    let id: String
+    let title: String
+    let isRunning: Bool
+}
+
+struct SidebarWorkspaceItem {
+    let id: UUID
+    let name: String
+    let isExpanded: Bool
+    let sessions: [SidebarSessionItem]
+}
+
+@MainActor
+class SidebarBaseRowView: NSView {
+    var onSelect: (() -> Void)?
+    var isSelected = false {
+        didSet { needsDisplay = true }
+    }
+    private(set) var hovered = false
+    private var trackingArea: NSTrackingArea?
+
+    override var isFlipped: Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil,
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onSelect?()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isSelected {
+            AthenalColor.selected.setFill()
+            bounds.fill()
+            AthenalColor.text.setFill()
+            NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
+        } else if hovered {
+            AthenalColor.surfaceMuted.setFill()
+            bounds.fill()
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+@MainActor
+final class SidebarWorkspaceRowView: SidebarBaseRowView {
+    let workspaceID: UUID
+    var onToggle: (() -> Void)?
+    var onRename: (() -> Void)?
+    var onNewSession: (() -> Void)?
+
+    private let disclosureButton: NSButton
+    private let nameLabel: PassthroughLabel
+    private let countLabel: PassthroughLabel
+    private let count: Int
+
+    init(workspaceID: UUID, name: String, count: Int, isExpanded: Bool, isSelected: Bool) {
+        self.workspaceID = workspaceID
+        self.count = count
+        let symbol = NSImage(
+            systemSymbolName: isExpanded ? "chevron.down" : "chevron.right",
+            accessibilityDescription: isExpanded ? "Collapse workspace" : "Expand workspace",
+        )
+        disclosureButton = NSButton(image: symbol ?? NSImage(), target: nil, action: nil)
+        nameLabel = PassthroughLabel(
+            text: name,
+            font: AthenalFont.serif(size: 14, weight: .medium),
+            color: isSelected ? AthenalColor.text : AthenalColor.textSecondary,
+        )
+        countLabel = PassthroughLabel(
+            text: "\(count)",
+            font: AthenalFont.mono(size: 10),
+            color: AthenalColor.muted,
+            alignment: .right,
+        )
+        super.init(frame: .zero)
+        self.isSelected = isSelected
+        disclosureButton.isBordered = false
+        disclosureButton.focusRingType = .none
+        disclosureButton.contentTintColor = AthenalColor.muted
+        disclosureButton.imagePosition = .imageOnly
+        disclosureButton.target = self
+        disclosureButton.action = #selector(togglePressed)
+        addSubview(disclosureButton)
+        addSubview(nameLabel)
+        addSubview(countLabel)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Workspace \(name), \(count) sessions")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func togglePressed() {
+        onToggle?()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?()
+        return true
+    }
+
+    override func layout() {
+        super.layout()
+        let rowHeight = bounds.height
+        disclosureButton.frame = NSRect(x: 8, y: (rowHeight - 16) / 2, width: 16, height: 16)
+        countLabel.sizeToFit()
+        let countWidth = min(countLabel.frame.width, 28)
+        countLabel.frame = NSRect(
+            x: bounds.width - countWidth - 8,
+            y: (rowHeight - countLabel.frame.height) / 2,
+            width: countWidth,
+            height: countLabel.frame.height,
+        )
+        nameLabel.sizeToFit()
+        let nameX: CGFloat = 28
+        nameLabel.frame = NSRect(
+            x: nameX,
+            y: (rowHeight - nameLabel.frame.height) / 2,
+            width: max(0, countLabel.frame.minX - nameX - 6),
+            height: nameLabel.frame.height,
+        )
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        let newSession = NSMenuItem(
+            title: "New Session",
+            action: #selector(newSessionPressed),
+            keyEquivalent: "",
+        )
+        newSession.target = self
+        menu.addItem(newSession)
+        let rename = NSMenuItem(
+            title: "Rename Workspace…",
+            action: #selector(renamePressed),
+            keyEquivalent: "",
+        )
+        rename.target = self
+        menu.addItem(rename)
+        return menu
+    }
+
+    @objc private func renamePressed() {
+        onRename?()
+    }
+
+    @objc private func newSessionPressed() {
+        onNewSession?()
+    }
+}
+
+@MainActor
+final class SidebarSessionRowView: SidebarBaseRowView {
+    let sessionID: String
+    private let isRunning: Bool
+    private let titleLabel: PassthroughLabel
+    private let runnerLabel: PassthroughLabel
+
+    init(sessionID: String, title: String, isRunning: Bool, isSelected: Bool) {
+        self.sessionID = sessionID
+        self.isRunning = isRunning
+        titleLabel = PassthroughLabel(
+            text: title,
+            font: AthenalFont.serif(size: 13),
+            color: isSelected ? AthenalColor.text : AthenalColor.textSecondary,
+        )
+        runnerLabel = PassthroughLabel(
+            text: "local",
+            font: AthenalFont.mono(size: 9),
+            color: AthenalColor.muted,
+            alignment: .right,
+        )
+        super.init(frame: .zero)
+        self.isSelected = isSelected
+        addSubview(titleLabel)
+        addSubview(runnerLabel)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Session \(title), \(isRunning ? "running" : "exited")")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?()
+        return true
+    }
+
+    override func layout() {
+        super.layout()
+        let rowHeight = bounds.height
+        runnerLabel.sizeToFit()
+        let runnerWidth = min(runnerLabel.frame.width, 46)
+        runnerLabel.frame = NSRect(
+            x: bounds.width - runnerWidth - 8,
+            y: (rowHeight - runnerLabel.frame.height) / 2,
+            width: runnerWidth,
+            height: runnerLabel.frame.height,
+        )
+        titleLabel.sizeToFit()
+        let titleX: CGFloat = 42
+        titleLabel.frame = NSRect(
+            x: titleX,
+            y: (rowHeight - titleLabel.frame.height) / 2,
+            width: max(0, runnerLabel.frame.minX - titleX - 6),
+            height: titleLabel.frame.height,
+        )
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let dot = NSRect(x: 32, y: (bounds.height - 6) / 2, width: 6, height: 6)
+        (isRunning ? AthenalColor.ok : AthenalColor.muted).setFill()
+        NSBezierPath(ovalIn: dot).fill()
+    }
+}
+
+@MainActor
+final class SidebarView: NSView {
+    var onSelectWorkspace: ((UUID) -> Void)?
+    var onToggleWorkspace: ((UUID) -> Void)?
+    var onSelectSession: ((String) -> Void)?
+    var onNewWorkspace: (() -> Void)?
+    var onRenameWorkspace: ((UUID) -> Void)?
+    var onNewSession: ((UUID) -> Void)?
+
+    private let headerLabel = PassthroughLabel(
+        text: "WORKSPACES",
+        font: AthenalFont.mono(size: 10, weight: .medium),
+        color: AthenalColor.muted,
+    )
+    private let addButton = athenalSymbolButton(
+        symbol: "plus",
+        accessibilityLabel: "New workspace",
+        target: nil,
+        action: #selector(SidebarView.addWorkspacePressed),
+    )
+    private let scrollView = NSScrollView()
+    private let documentView = FlippedView()
+    private let footerDot = SidebarDotView()
+    private let footerLabel = PassthroughLabel(
+        text: "Session Host online",
+        font: AthenalFont.mono(size: 10),
+        color: AthenalColor.muted,
+    )
+    private var rows: [NSView] = []
+    private var items: [SidebarWorkspaceItem] = []
+    private var selectedWorkspaceID: UUID?
+    private var activeSessionID: String?
+
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        addButton.target = self
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.documentView = documentView
+        addSubview(headerLabel)
+        addSubview(addButton)
+        addSubview(scrollView)
+        addSubview(footerDot)
+        addSubview(footerLabel)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func addWorkspacePressed() {
+        onNewWorkspace?()
+    }
+
+    func configure(
+        workspaces: [SidebarWorkspaceItem],
+        selectedWorkspaceID: UUID?,
+        activeSessionID: String?,
+    ) {
+        items = workspaces
+        self.selectedWorkspaceID = selectedWorkspaceID
+        self.activeSessionID = activeSessionID
+        rebuildRows()
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    private func rebuildRows() {
+        for row in rows {
+            row.removeFromSuperview()
+        }
+        rows.removeAll()
+
+        for workspace in items {
+            let workspaceSelected = workspace.id == selectedWorkspaceID
+            let workspaceRow = SidebarWorkspaceRowView(
+                workspaceID: workspace.id,
+                name: workspace.name,
+                count: workspace.sessions.count,
+                isExpanded: workspace.isExpanded,
+                isSelected: workspaceSelected,
+            )
+            workspaceRow.onSelect = { [weak self] in self?.onSelectWorkspace?(workspace.id) }
+            workspaceRow.onToggle = { [weak self] in self?.onToggleWorkspace?(workspace.id) }
+            workspaceRow.onRename = { [weak self] in self?.onRenameWorkspace?(workspace.id) }
+            workspaceRow.onNewSession = { [weak self] in self?.onNewSession?(workspace.id) }
+            documentView.addSubview(workspaceRow)
+            rows.append(workspaceRow)
+
+            guard workspace.isExpanded else { continue }
+            for session in workspace.sessions {
+                let sessionRow = SidebarSessionRowView(
+                    sessionID: session.id,
+                    title: session.title,
+                    isRunning: session.isRunning,
+                    isSelected: workspaceSelected && activeSessionID == session.id,
+                )
+                sessionRow.onSelect = { [weak self] in self?.onSelectSession?(session.id) }
+                documentView.addSubview(sessionRow)
+                rows.append(sessionRow)
+            }
+        }
+
+        var y: CGFloat = 0
+        let width = max(1, bounds.width)
+        for row in rows {
+            let height = row is SidebarWorkspaceRowView
+                ? AthenalMetrics.workspaceRowHeight
+                : AthenalMetrics.sessionRowHeight
+            row.frame = NSRect(x: 0, y: y, width: width, height: height)
+            y += height
+        }
+        documentView.frame = NSRect(x: 0, y: 0, width: width, height: max(y, 1))
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        let height = bounds.height
+        headerLabel.sizeToFit()
+        headerLabel.frame = NSRect(
+            x: 12,
+            y: (AthenalMetrics.sidebarHeaderHeight - headerLabel.frame.height) / 2,
+            width: headerLabel.frame.width,
+            height: headerLabel.frame.height,
+        )
+        addButton.frame = NSRect(
+            x: width - 30,
+            y: (AthenalMetrics.sidebarHeaderHeight - 24) / 2,
+            width: 24,
+            height: 24,
+        )
+        let footerY = height - AthenalMetrics.sidebarFooterHeight
+        scrollView.frame = NSRect(
+            x: 0,
+            y: AthenalMetrics.sidebarHeaderHeight,
+            width: width,
+            height: max(0, footerY - AthenalMetrics.sidebarHeaderHeight),
+        )
+        footerDot.frame = NSRect(x: 13, y: footerY + (AthenalMetrics.sidebarFooterHeight - 6) / 2, width: 6, height: 6)
+        footerLabel.sizeToFit()
+        footerLabel.frame = NSRect(
+            x: 25,
+            y: footerY + (AthenalMetrics.sidebarFooterHeight - footerLabel.frame.height) / 2,
+            width: max(0, width - 34),
+            height: footerLabel.frame.height,
+        )
+        let documentWidth = max(1, scrollView.contentView.bounds.width)
+        var y: CGFloat = 0
+        for row in rows {
+            let rowHeight = row.frame.height
+            row.frame = NSRect(x: 0, y: y, width: documentWidth, height: rowHeight)
+            y += rowHeight
+        }
+        documentView.frame = NSRect(x: 0, y: 0, width: documentWidth, height: max(y, 1))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        AthenalColor.background.setFill()
+        bounds.fill()
+        AthenalColor.hairline.setFill()
+        NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+@MainActor
+final class SidebarDotView: NSView {
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        AthenalColor.ok.setFill()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2)).fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}

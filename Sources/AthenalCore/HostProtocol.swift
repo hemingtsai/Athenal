@@ -51,6 +51,8 @@ public enum HostOperation {
     public static let detach = "detach"
     public static let input = "input"
     public static let resize = "resize"
+    public static let setTitle = "setTitle"
+    public static let setCwd = "setCwd"
     public static let end = "end"
     public static let shutdown = "shutdown"
 }

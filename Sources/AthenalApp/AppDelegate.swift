@@ -3,12 +3,28 @@ import AthenalCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var window: NSWindow?
+    private var windowController: MainWindowController?
     private var hostClient: HostClient?
 
     func applicationDidFinishLaunching(_: Notification) {
-        NSApp.mainMenu = MainMenu.make()
+        NSApp.mainMenu = MainMenu.make(target: self)
         startLocalSession()
+    }
+
+    @objc func newSessionFromMenu(_ sender: Any?) {
+        windowController?.newSessionAction(sender)
+    }
+
+    @objc func newWorkspaceFromMenu(_ sender: Any?) {
+        windowController?.newWorkspaceAction(sender)
+    }
+
+    @objc func closeTabFromMenu(_ sender: Any?) {
+        windowController?.closeTabAction(sender)
+    }
+
+    @objc func toggleSidebarFromMenu(_ sender: Any?) {
+        windowController?.toggleSidebarAction(sender)
     }
 
     private func startLocalSession() {
@@ -18,50 +34,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try HostProcess.ensureRunning()
                 }.value
                 self?.hostClient = client
-
-                let sessions = try await client.listSessions()
-                let session: HostSessionSummary
-                if let running = sessions
-                    .filter(\.isRunning)
-                    .max(by: { $0.createdAt < $1.createdAt })
-                {
-                    session = running
-                } else {
-                    session = try await client.createSession(
-                        id: UUID(),
-                        cwd: NSHomeDirectory(),
-                        columns: 100,
-                        rows: 30,
-                    )
-                }
-                self?.openWindow(client: client, session: session)
+                let model = try await AppModel.load(host: client)
+                let controller = MainWindowController(model: model)
+                self?.windowController = controller
+                controller.showWindow(nil)
             } catch {
                 self?.presentStartupFailure(error)
             }
         }
     }
 
-    private func openWindow(client: HostClient, session: HostSessionSummary) {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false,
-        )
-        window.title = "Athenal — \(session.title)"
-        window.minSize = NSSize(width: 720, height: 460)
-        window.contentViewController = TerminalWindowController(host: client, sessionID: session.id)
-        window.setContentSize(NSSize(width: 1180, height: 760))
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        self.window = window
-    }
-
     private func presentStartupFailure(_ error: Error) {
         let alert = NSAlert()
         alert.alertStyle = .critical
-        alert.messageText = "Athenal could not start a terminal session."
+        alert.messageText = "Athenal could not start."
         alert.informativeText = error.localizedDescription
         alert.addButton(withTitle: "Quit")
         alert.runModal()

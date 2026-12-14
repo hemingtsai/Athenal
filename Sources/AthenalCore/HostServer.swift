@@ -175,6 +175,10 @@ public final class HostServer: @unchecked Sendable {
             handleInput(request, connection)
         case HostOperation.resize:
             handleResize(request, connection)
+        case HostOperation.setTitle:
+            handleSetTitle(request, connection)
+        case HostOperation.setCwd:
+            handleSetCwd(request, connection)
         case HostOperation.end:
             handleEnd(request, connection)
         case HostOperation.shutdown:
@@ -383,6 +387,36 @@ public final class HostServer: @unchecked Sendable {
         session.rows = rows
         lock.unlock()
         try? PTYProcess.setWindowSize(fd: session.pty.masterFD, columns: cols, rows: rows)
+    }
+
+    private func handleSetTitle(_ request: HostRequest, _ connection: HostConnection) {
+        guard let sessionID = request.session, let title = request.title else { return }
+        lock.lock()
+        let session = sessions[sessionID]
+        if let session {
+            session.title = String(title.prefix(512))
+        }
+        lock.unlock()
+        if session != nil {
+            reply(to: request, on: connection, error: nil)
+        } else {
+            reply(to: request, on: connection, error: "Session not found")
+        }
+    }
+
+    private func handleSetCwd(_ request: HostRequest, _ connection: HostConnection) {
+        guard let sessionID = request.session, let cwd = request.cwd, !cwd.isEmpty else { return }
+        lock.lock()
+        let session = sessions[sessionID]
+        if let session {
+            session.cwd = cwd
+        }
+        lock.unlock()
+        if session != nil {
+            reply(to: request, on: connection, error: nil)
+        } else {
+            reply(to: request, on: connection, error: "Session not found")
+        }
     }
 
     private func handleEnd(_ request: HostRequest, _ connection: HostConnection) {

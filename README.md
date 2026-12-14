@@ -46,9 +46,18 @@ swift build
 swift run Athenal
 ```
 
-`swift run Athenal` currently opens a single local libghostty terminal using
-the GhosttyKit host-managed packaging. The Daemon, Session Host, workspace
-model, and release packaging are tracked in the milestones of this repository.
+For a real application bundle (recommended while developing; the bundle is
+required for reliable input-method and Launch Services behaviour):
+
+```sh
+./scripts/bundle-app.sh debug
+open dist/Athenal.app
+```
+
+The development app currently includes the custom Athenal window shell, a
+Workspace → Session sidebar, titlebar tabs, the status bar, a detached
+per-user Session Host, and locally persisted workspace state. The remaining
+1.0 work is tracked in the milestones of this repository.
 
 ## License
 

@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 enum MainMenu {
-    static func make() -> NSMenu {
+    static func make(target: AnyObject? = nil) -> NSMenu {
         let menu = NSMenu()
 
         let appItem = NSMenuItem()
@@ -38,6 +38,43 @@ enum MainMenu {
             keyEquivalent: "q",
         )
 
+        let fileItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "File")
+        fileItem.submenu = fileMenu
+        menu.addItem(fileItem)
+
+        let newSession = fileMenu.addItem(
+            withTitle: "New Session",
+            action: #selector(AppDelegate.newSessionFromMenu(_:)),
+            keyEquivalent: "t",
+        )
+        newSession.target = target
+
+        let newWorkspace = fileMenu.addItem(
+            withTitle: "New Workspace…",
+            action: #selector(AppDelegate.newWorkspaceFromMenu(_:)),
+            keyEquivalent: "n",
+        )
+        newWorkspace.keyEquivalentModifierMask = [.command, .shift]
+        newWorkspace.target = target
+
+        fileMenu.addItem(.separator())
+
+        let closeTab = fileMenu.addItem(
+            withTitle: "Close Tab",
+            action: #selector(AppDelegate.closeTabFromMenu(_:)),
+            keyEquivalent: "w",
+        )
+        closeTab.target = target
+
+        let closeWindow = fileMenu.addItem(
+            withTitle: "Close Window",
+            action: #selector(NSWindow.performClose(_:)),
+            keyEquivalent: "w",
+        )
+        closeWindow.keyEquivalentModifierMask = [.command, .shift]
+        closeWindow.target = nil
+
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
         editItem.submenu = editMenu
@@ -50,6 +87,18 @@ enum MainMenu {
             action: #selector(NSText.selectAll(_:)),
             keyEquivalent: "a",
         )
+
+        let viewItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        viewItem.submenu = viewMenu
+        menu.addItem(viewItem)
+
+        let toggleSidebar = viewMenu.addItem(
+            withTitle: "Toggle Sidebar",
+            action: #selector(AppDelegate.toggleSidebarFromMenu(_:)),
+            keyEquivalent: "b",
+        )
+        toggleSidebar.target = target
 
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Window")

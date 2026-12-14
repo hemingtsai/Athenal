@@ -220,6 +220,34 @@ public final class HostClient: @unchecked Sendable {
         }
     }
 
+    public func setTitle(sessionID: String, title: String) {
+        sendFireAndForget(HostRequest(
+            op: HostOperation.setTitle,
+            session: sessionID,
+            title: title,
+        ))
+    }
+
+    public func setCwd(sessionID: String, cwd: String) {
+        sendFireAndForget(HostRequest(
+            op: HostOperation.setCwd,
+            session: sessionID,
+            cwd: cwd,
+        ))
+    }
+
+    private func sendFireAndForget(_ request: HostRequest) {
+        guard let frame = try? HostWire.encode(request) else { return }
+        sendQueue.async { [weak self] in
+            guard let self else { return }
+            do {
+                try HostSocket.writeAll(fd: self.fd, data: frame)
+            } catch {
+                self.finishWithError(error)
+            }
+        }
+    }
+
     public func endSession(_ sessionID: String) async throws {
         _ = try await request(HostRequest(op: HostOperation.end, session: sessionID))
     }
