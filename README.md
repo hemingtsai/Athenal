@@ -38,8 +38,17 @@ The product and architecture decisions are recorded in
 
 ## Building
 
-Build instructions will be added together with the first runnable app target.
-The expected toolchain is macOS 26+, Xcode 27, and Swift 6.4.
+Requirements: macOS 26+, Xcode 27 (Swift 6.4). The first build downloads the
+pinned GhosttyKit XCFramework.
+
+```sh
+swift build
+swift run Athenal
+```
+
+`swift run Athenal` currently opens a single local libghostty terminal using
+the GhosttyKit host-managed packaging. The Daemon, Session Host, workspace
+model, and release packaging are tracked in the milestones of this repository.
 
 ## License
 
