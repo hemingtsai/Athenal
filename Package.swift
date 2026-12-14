@@ -9,6 +9,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "Athenal", targets: ["AthenalApp"]),
+        .executable(name: "athenal-pty-exec", targets: ["AthenalPtyExec"]),
     ],
     dependencies: [
         .package(
@@ -20,9 +21,23 @@ let package = Package(
         .executableTarget(
             name: "AthenalApp",
             dependencies: [
+                "AthenalCore",
                 .product(name: "GhosttyTerminal", package: "libghostty-spm"),
             ],
             path: "Sources/AthenalApp",
+        ),
+        .target(
+            name: "AthenalCore",
+            path: "Sources/AthenalCore",
+        ),
+        .executableTarget(
+            name: "AthenalPtyExec",
+            path: "Sources/AthenalPtyExec",
+        ),
+        .testTarget(
+            name: "AthenalCoreTests",
+            dependencies: ["AthenalCore"],
+            path: "Tests/AthenalCoreTests",
         ),
     ],
     swiftLanguageModes: [.v6],
