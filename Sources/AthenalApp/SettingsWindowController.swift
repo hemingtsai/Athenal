@@ -170,12 +170,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private enum Section: Int, CaseIterable {
         case general
         case profiles
+        case runners
         case keybindings
 
         var title: String {
             switch self {
             case .general: "General"
             case .profiles: "Profiles"
+            case .runners: "Runners"
             case .keybindings: "Keybindings"
             }
         }
@@ -185,6 +187,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let rootView = SettingsRootView(frame: NSRect(x: 0, y: 0, width: 820, height: 620))
     private let generalPage = GeneralSettingsView(frame: .zero)
     private let profilesPage = ProfilesSettingsView(frame: .zero)
+    private let runnersPage = RunnersSettingsView(frame: .zero)
     private let keybindingsPage = KeybindingsSettingsView(frame: .zero)
     private var navRows: [SettingsNavRowView] = []
     private var selectedSection: Section = .general
@@ -214,9 +217,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         generalPage.translatesAutoresizingMaskIntoConstraints = false
         profilesPage.translatesAutoresizingMaskIntoConstraints = false
+        runnersPage.translatesAutoresizingMaskIntoConstraints = false
         keybindingsPage.translatesAutoresizingMaskIntoConstraints = false
         rootView.pageContainer.addSubview(generalPage)
         rootView.pageContainer.addSubview(profilesPage)
+        rootView.pageContainer.addSubview(runnersPage)
         rootView.pageContainer.addSubview(keybindingsPage)
         NSLayoutConstraint.activate([
             generalPage.leadingAnchor.constraint(equalTo: rootView.pageContainer.leadingAnchor),
@@ -227,6 +232,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             profilesPage.trailingAnchor.constraint(equalTo: rootView.pageContainer.trailingAnchor),
             profilesPage.topAnchor.constraint(equalTo: rootView.pageContainer.topAnchor),
             profilesPage.bottomAnchor.constraint(equalTo: rootView.pageContainer.bottomAnchor),
+            runnersPage.leadingAnchor.constraint(equalTo: rootView.pageContainer.leadingAnchor),
+            runnersPage.trailingAnchor.constraint(equalTo: rootView.pageContainer.trailingAnchor),
+            runnersPage.topAnchor.constraint(equalTo: rootView.pageContainer.topAnchor),
+            runnersPage.bottomAnchor.constraint(equalTo: rootView.pageContainer.bottomAnchor),
             keybindingsPage.leadingAnchor.constraint(equalTo: rootView.pageContainer.leadingAnchor),
             keybindingsPage.trailingAnchor.constraint(equalTo: rootView.pageContainer.trailingAnchor),
             keybindingsPage.topAnchor.constraint(equalTo: rootView.pageContainer.topAnchor),
@@ -237,6 +246,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             guard let model else { return profiles }
             model.replaceProfiles(profiles)
             return model.profiles
+        }
+        runnersPage.onApply = { [weak model] runners in
+            guard let model else { return runners }
+            model.replaceRunners(runners)
+            return model.runners
         }
         keybindingsPage.onApply = { [weak model] bindings in
             guard let model else { return bindings }
@@ -284,6 +298,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         selectedSection = section
         generalPage.isHidden = section != .general
         profilesPage.isHidden = section != .profiles
+        runnersPage.isHidden = section != .runners
         keybindingsPage.isHidden = section != .keybindings
         for (index, row) in navRows.enumerated() {
             row.isSelected = index == section.rawValue
@@ -294,12 +309,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         generalPage.setNotificationsEnabled(model.settings.notificationsEnabled)
         generalPage.refresh()
         profilesPage.reload(profiles: model.profiles)
+        runnersPage.reload(runners: model.runners)
         keybindingsPage.reload(settings: model.settings)
     }
 
     func windowWillClose(_ notification: Notification) {
         keybindingsPage.cancelRecording()
         profilesPage.commitPendingEdits()
+        runnersPage.commitPendingEdits()
     }
 
     func windowDidResignKey(_ notification: Notification) {

@@ -48,6 +48,19 @@ final class AppModel {
 
     var profiles: [AthenalProfile] { state.profiles }
 
+    var runners: [AthenalRunner] { state.runners }
+
+    var remoteRunners: [AthenalRunner] { state.runners.filter { !$0.isLocal } }
+
+    var localRunner: AthenalRunner {
+        state.runners.first(where: \.isLocal) ?? AthenalRunner.local()
+    }
+
+    func runner(withID id: UUID?) -> AthenalRunner? {
+        guard let id else { return nil }
+        return state.runners.first { $0.id == id }
+    }
+
     var settings: AthenalSettings { state.settings }
 
     var defaultProfile: AthenalProfile {
@@ -130,6 +143,7 @@ final class AppModel {
         }
 
         normalizeProfiles()
+        normalizeRunners()
         adoptUnassignedSessions()
         cleanWorkspaces()
 
@@ -319,6 +333,12 @@ final class AppModel {
     func replaceProfiles(_ profiles: [AthenalProfile]) {
         state.profiles = profiles
         normalizeProfiles()
+        persist()
+        notify()
+    }
+
+    func replaceRunners(_ runners: [AthenalRunner]) {
+        state.runners = AthenalRunner.normalized(runners)
         persist()
         notify()
     }
@@ -559,6 +579,10 @@ final class AppModel {
         )
         sessions[summary.id] = summary
         return summary
+    }
+
+    private func normalizeRunners() {
+        state.runners = AthenalRunner.normalized(state.runners)
     }
 
     private func normalizeProfiles() {

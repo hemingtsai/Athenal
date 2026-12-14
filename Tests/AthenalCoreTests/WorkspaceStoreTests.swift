@@ -66,9 +66,10 @@ final class WorkspaceStoreTests: XCTestCase {
 
         let loaded = try XCTUnwrap(try store.load())
         let workspace = try XCTUnwrap(loaded.workspaces.first)
-        XCTAssertEqual(loaded.version, 3)
+        XCTAssertEqual(loaded.version, 4)
         XCTAssertTrue(loaded.profiles.isEmpty)
         XCTAssertTrue(loaded.settings.notificationsEnabled)
+        XCTAssertEqual(loaded.runners, [AthenalRunner.local()])
         XCTAssertEqual(workspace.tabs.count, 1)
         XCTAssertEqual(workspace.tabs.first?.panes.first?.sessionID, "s2")
         XCTAssertEqual(workspace.selectedTabID, workspace.tabs.first?.id)
