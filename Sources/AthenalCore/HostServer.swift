@@ -11,8 +11,12 @@ private final class HostSession: @unchecked Sendable {
     let shell: String
     let arguments: [String]
     let profileID: String?
+    let runnerID: String?
+    let runnerName: String?
+    let sshTarget: String?
+    let tmuxSession: String?
     let createdAt: Date
-    let pty: PTYProcess
+    var pty: PTYProcess
     var cwd: String
     var title: String
     var cols: Int
@@ -25,13 +29,17 @@ private final class HostSession: @unchecked Sendable {
     var journalTruncated = false
     var subscriptions: [String: HostSubscription] = [:]
     let writeQueue: DispatchQueue
-    let notificationScanner = TerminalNotificationScanner()
+    var notificationScanner = TerminalNotificationScanner()
 
     init(
         id: String,
         shell: String,
         arguments: [String],
         profileID: String?,
+        runnerID: String?,
+        runnerName: String?,
+        sshTarget: String?,
+        tmuxSession: String?,
         cwd: String,
         title: String,
         cols: Int,
@@ -42,6 +50,10 @@ private final class HostSession: @unchecked Sendable {
         self.shell = shell
         self.arguments = arguments
         self.profileID = profileID
+        self.runnerID = runnerID
+        self.runnerName = runnerName
+        self.sshTarget = sshTarget
+        self.tmuxSession = tmuxSession
         self.cwd = cwd
         self.title = title
         self.cols = cols
@@ -50,6 +62,8 @@ private final class HostSession: @unchecked Sendable {
         self.createdAt = Date()
         writeQueue = DispatchQueue(label: "app.athenal.host.session.write.\(id)", qos: .userInitiated)
     }
+
+    var isRemote: Bool { sshTarget != nil }
 }
 
 /// The Session Host server. One process owns all live local terminals for one
@@ -183,6 +197,8 @@ public final class HostServer: @unchecked Sendable {
             handleSetTitle(request, connection)
         case HostOperation.setCwd:
             handleSetCwd(request, connection)
+        case HostOperation.reconnect:
+            handleReconnect(request, connection)
         case HostOperation.end:
             handleEnd(request, connection)
         case HostOperation.shutdown:
@@ -215,16 +231,6 @@ public final class HostServer: @unchecked Sendable {
             return
         }
 
-        let home = NSHomeDirectory()
-        let cwd = request.cwd?.isEmpty == false ? request.cwd! : home
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDirectory), isDirectory.boolValue else {
-            reply(to: request, on: connection, error: "Working directory does not exist: \(cwd)")
-            return
-        }
-
-        let shell = request.shell?.isEmpty == false ? request.shell! : PTYProcess.defaultShell()
-        var arguments = request.args ?? ["-l"]
         let cols = max(1, min(request.cols ?? 80, 1000))
         let rows = max(1, min(request.rows ?? 24, 1000))
 
@@ -236,40 +242,92 @@ public final class HostServer: @unchecked Sendable {
             return
         }
 
-        var environment = PTYProcess.defaultEnvironment(shell: shell)
-        if let overrides = request.environment {
-            environment.merge(overrides) { _, override in override }
-        }
-        let integrated = Self.integratedShellLaunch(
-            shell: shell,
-            arguments: arguments,
-            environment: environment,
-        )
-        arguments = integrated.arguments
-        environment = integrated.environment
+        let home = NSHomeDirectory()
+        let remoteTarget = request.sshTarget?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isRemote = remoteTarget?.isEmpty == false
+        let runnerName = request.runnerName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedRunnerName = (runnerName?.isEmpty == false) ? runnerName : nil
+
         let pty: PTYProcess
-        do {
-            pty = try PTYProcess.spawn(
-                cwd: cwd,
-                shell: shell,
-                arguments: arguments,
+        let title: String
+        let cwd: String
+        let shell: String
+        let arguments: [String]
+
+        if isRemote, let remoteTarget {
+            guard remoteTarget.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
+                reply(to: request, on: connection, error: "SSH target cannot contain whitespace.")
+                return
+            }
+            do {
+                pty = try Self.spawnRemoteSSH(
+                    sessionID: id,
+                    sshTarget: remoteTarget,
+                    attachOnly: request.remoteAttachOnly ?? false,
+                    columns: cols,
+                    rows: rows,
+                )
+            } catch {
+                reply(to: request, on: connection, error: error.localizedDescription)
+                return
+            }
+            title = resolvedRunnerName ?? remoteTarget
+            cwd = "~"
+            shell = RemoteSessionLaunch.sshPath
+            arguments = []
+        } else {
+            let localCwd = request.cwd?.isEmpty == false ? request.cwd! : home
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: localCwd, isDirectory: &isDirectory),
+                  isDirectory.boolValue
+            else {
+                reply(to: request, on: connection, error: "Working directory does not exist: \(localCwd)")
+                return
+            }
+
+            let localShell = request.shell?.isEmpty == false ? request.shell! : PTYProcess.defaultShell()
+            var localArguments = request.args ?? ["-l"]
+            var environment = PTYProcess.defaultEnvironment(shell: localShell)
+            if let overrides = request.environment {
+                environment.merge(overrides) { _, override in override }
+            }
+            let integrated = Self.integratedShellLaunch(
+                shell: localShell,
+                arguments: localArguments,
                 environment: environment,
-                columns: cols,
-                rows: rows,
             )
-        } catch {
-            reply(to: request, on: connection, error: error.localizedDescription)
-            return
+            localArguments = integrated.arguments
+            environment = integrated.environment
+            do {
+                pty = try PTYProcess.spawn(
+                    cwd: localCwd,
+                    shell: localShell,
+                    arguments: localArguments,
+                    environment: environment,
+                    columns: cols,
+                    rows: rows,
+                )
+            } catch {
+                reply(to: request, on: connection, error: error.localizedDescription)
+                return
+            }
+            title = (localCwd as NSString).lastPathComponent.isEmpty
+                ? (localShell as NSString).lastPathComponent
+                : (localCwd as NSString).lastPathComponent
+            cwd = localCwd
+            shell = localShell
+            arguments = localArguments
         }
 
-        let title = (cwd as NSString).lastPathComponent.isEmpty
-            ? (shell as NSString).lastPathComponent
-            : (cwd as NSString).lastPathComponent
         let session = HostSession(
             id: id,
             shell: shell,
             arguments: arguments,
-            profileID: request.profileID,
+            profileID: isRemote ? nil : request.profileID,
+            runnerID: request.runnerID,
+            runnerName: isRemote ? (resolvedRunnerName ?? remoteTarget) : resolvedRunnerName,
+            sshTarget: isRemote ? remoteTarget : nil,
+            tmuxSession: isRemote ? RemoteSessionLaunch.tmuxSessionName(for: id) : nil,
             cwd: cwd,
             title: title,
             cols: cols,
@@ -288,7 +346,8 @@ public final class HostServer: @unchecked Sendable {
         reader.name = "athenal.pty.\(id.prefix(8))"
         reader.start()
 
-        if let startup = request.startupCommand?.trimmingCharacters(in: .whitespacesAndNewlines),
+        if !isRemote,
+           let startup = request.startupCommand?.trimmingCharacters(in: .whitespacesAndNewlines),
            !startup.isEmpty
         {
             let data = Data((startup + "\n").utf8)
@@ -300,6 +359,95 @@ public final class HostServer: @unchecked Sendable {
         if let requestID = request.id {
             connection.send(HostEvent(event: HostEventName.reply, id: requestID, summary: summary))
         }
+    }
+
+    private func handleReconnect(_ request: HostRequest, _ connection: HostConnection) {
+        guard let sessionID = request.session else {
+            reply(to: request, on: connection, error: "reconnect requires a session id")
+            return
+        }
+
+        lock.lock()
+        guard let session = sessions[sessionID] else {
+            lock.unlock()
+            reply(to: request, on: connection, error: "Session not found")
+            return
+        }
+        guard let sshTarget = session.sshTarget else {
+            lock.unlock()
+            reply(to: request, on: connection, error: "Only remote sessions can be reconnected.")
+            return
+        }
+        guard !session.isRunning else {
+            lock.unlock()
+            reply(to: request, on: connection, error: "Session is already running.")
+            return
+        }
+
+        let pty: PTYProcess
+        do {
+            pty = try Self.spawnRemoteSSH(
+                sessionID: sessionID,
+                sshTarget: sshTarget,
+                attachOnly: true,
+                columns: session.cols,
+                rows: session.rows,
+            )
+        } catch {
+            lock.unlock()
+            reply(to: request, on: connection, error: error.localizedDescription)
+            return
+        }
+
+        let previousMasterFD = session.pty.masterFD
+        session.pty = pty
+        session.isRunning = true
+        session.exitCode = nil
+        session.exitSignal = nil
+        session.exitAt = nil
+        session.journal.removeAll(keepingCapacity: true)
+        session.journalTruncated = false
+        session.subscriptions.removeAll()
+        session.notificationScanner = TerminalNotificationScanner()
+        let summary = makeSummary(session)
+        lock.unlock()
+        // The old SSH process has exited and its reader is finished; release
+        // its PTY master so repeated reconnects do not leak file descriptors.
+        close(previousMasterFD)
+
+        let reader = Thread { [weak self] in
+            self?.readLoop(session: session)
+        }
+        reader.name = "athenal.pty.\(sessionID.prefix(8))"
+        reader.start()
+
+        if let requestID = request.id {
+            connection.send(HostEvent(event: HostEventName.reply, id: requestID, summary: summary))
+        } else {
+            connection.send(HostEvent(event: HostEventName.session, summary: summary))
+        }
+    }
+
+    private static func spawnRemoteSSH(
+        sessionID: String,
+        sshTarget: String,
+        attachOnly: Bool,
+        columns: Int,
+        rows: Int,
+    ) throws -> PTYProcess {
+        let environment = PTYProcess.defaultEnvironment(shell: PTYProcess.defaultShell())
+        return try PTYProcess.spawn(
+            cwd: NSHomeDirectory(),
+            shell: RemoteSessionLaunch.sshPath,
+            arguments: RemoteSessionLaunch.sshArguments(
+                sessionID: sessionID,
+                sshTarget: sshTarget,
+                attachOnly: attachOnly,
+            ),
+            environment: environment,
+            columns: columns,
+            rows: rows,
+        )
     }
 
     private func handleAttach(_ request: HostRequest, _ connection: HostConnection) {
@@ -356,6 +504,10 @@ public final class HostServer: @unchecked Sendable {
                 session: sessionID,
                 exitCode: session.exitCode,
                 exitSignal: session.exitSignal,
+                runtimeMilliseconds: Self.runtimeMilliseconds(
+                    createdAt: session.createdAt,
+                    exitAt: session.exitAt,
+                ),
             ))
         }
 
@@ -461,12 +613,33 @@ public final class HostServer: @unchecked Sendable {
         session.subscriptions.removeAll()
         lock.unlock()
 
+        if session.sshTarget != nil {
+            requestRemoteTmuxTermination(for: session)
+        }
         kill(-session.pty.pid, SIGHUP)
         close(session.pty.masterFD)
         for subscription in subscriptions {
             subscription.connection.send(HostEvent(event: HostEventName.ended, session: sessionID))
         }
         reply(to: request, on: connection, error: nil)
+    }
+
+    /// Ending a remote Session asks the remote tmux server to destroy its
+    /// per-Session tmux session. BatchMode keeps this non-interactive; if the
+    /// host cannot be reached without a password the tmux session may remain.
+    private func requestRemoteTmuxTermination(for session: HostSession) {
+        guard let sshTarget = session.sshTarget else { return }
+        let arguments = RemoteSessionLaunch.killArguments(sessionID: session.id, sshTarget: sshTarget)
+        DispatchQueue.global(qos: .utility).async {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: RemoteSessionLaunch.sshPath)
+            process.arguments = arguments
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+            process.waitUntilExit()
+        }
     }
 
     private func reply(to request: HostRequest, on connection: HostConnection, error: String?) {
@@ -623,6 +796,11 @@ public final class HostServer: @unchecked Sendable {
         return nil
     }
 
+    private static func runtimeMilliseconds(createdAt: Date, exitAt: Date?) -> UInt64 {
+        let elapsed = (exitAt ?? Date()).timeIntervalSince(createdAt)
+        return UInt64(max(0, elapsed) * 1000)
+    }
+
     private func makeSummary(_ session: HostSession) -> HostSessionSummary {
         HostSessionSummary(
             id: session.id,
@@ -638,6 +816,10 @@ public final class HostServer: @unchecked Sendable {
             exitSignal: session.exitSignal,
             exitAt: session.exitAt,
             journalBytes: session.journal.count,
+            runnerID: session.runnerID,
+            runnerName: session.runnerName,
+            sshTarget: session.sshTarget,
+            tmuxSession: session.tmuxSession,
         )
     }
 
@@ -720,11 +902,16 @@ public final class HostServer: @unchecked Sendable {
             lock.unlock()
             return
         }
+        let exitDate = Date()
         session.isRunning = false
         session.exitCode = exitCode
         session.exitSignal = exitSignal
-        session.exitAt = Date()
+        session.exitAt = exitDate
         let subscriptions = Array(session.subscriptions.values)
+        let runtimeMilliseconds = Self.runtimeMilliseconds(
+            createdAt: session.createdAt,
+            exitAt: exitDate,
+        )
         lock.unlock()
 
         let event = HostEvent(
@@ -732,6 +919,7 @@ public final class HostServer: @unchecked Sendable {
             session: session.id,
             exitCode: exitCode,
             exitSignal: exitSignal,
+            runtimeMilliseconds: runtimeMilliseconds,
         )
         for subscription in subscriptions {
             subscription.connection.send(event)

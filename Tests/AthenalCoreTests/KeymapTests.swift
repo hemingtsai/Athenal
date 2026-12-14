@@ -7,7 +7,7 @@ final class KeymapTests: XCTestCase {
         var seen: [AthenalKeyCombo: AthenalCommandID] = [:]
         for command in AthenalCommands.all {
             let combo = AthenalCommands.binding(for: command.id, in: settings)
-            XCTAssertFalse(combo.isUnbound)
+            guard !combo.isUnbound else { continue }
             XCTAssertNil(seen[combo], "Duplicate default binding \(combo.display)")
             seen[combo] = command.id
         }

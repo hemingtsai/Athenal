@@ -250,6 +250,7 @@ final class AppModel {
                 sessions.removeValue(forKey: id)
                 unreadSessionIDs.remove(id)
                 cleanWorkspaces()
+                persist()
                 publishUnreadCount()
                 notify()
             }
@@ -360,16 +361,30 @@ final class AppModel {
 
     func createSession(
         in requestedWorkspaceID: UUID? = nil,
+        runnerID: UUID? = nil,
         profileID: UUID? = nil,
         cwd: String? = nil,
     ) async throws {
         let workspaceID = requestedWorkspaceID ?? selectedWorkspace?.id
         guard let workspaceID else { return }
-        let resolvedProfile = profile(withID: profileID) ?? defaultProfile
-        let summary = try await createHostSession(
-            cwd: cwd ?? resolvedProfile.resolvedWorkingDirectory,
-            profile: resolvedProfile,
-        )
+        let selectedRunner = runner(withID: runnerID) ?? localRunner
+        let summary: HostSessionSummary
+        if selectedRunner.isLocal {
+            let resolvedProfile = profile(withID: profileID) ?? defaultProfile
+            summary = try await createHostSession(
+                cwd: cwd ?? resolvedProfile.resolvedWorkingDirectory,
+                profile: resolvedProfile,
+            )
+        } else {
+            guard let target = selectedRunner.resolvedSSHTarget else {
+                throw AppModelError.runnerNeedsSSHTarget(selectedRunner.name)
+            }
+            summary = try await createRemoteHostSession(
+                runnerID: selectedRunner.id,
+                runnerName: selectedRunner.name,
+                sshTarget: target,
+            )
+        }
         guard let index = state.workspaces.firstIndex(where: { $0.id == workspaceID }) else { return }
         if !state.workspaces[index].sessionIDs.contains(summary.id) {
             state.workspaces[index].sessionIDs.append(summary.id)
@@ -388,12 +403,24 @@ final class AppModel {
     func splitActivePane(axis: AthenalSplitAxis) async throws {
         guard let tab = selectedTab,
               let paneID = tab.focusedPaneID,
-              let focusedPane = tab.panes.first(where: { $0.id == paneID })
+              let focusedPane = tab.panes.first(where: { $0.id == paneID }),
+              let focusedSummary = sessions[focusedPane.sessionID]
         else { return }
-        let cwd = cwd(forSession: focusedPane.sessionID)
-        let inheritedProfileID = sessions[focusedPane.sessionID]?.profileID.flatMap(UUID.init(uuidString:))
-        let resolvedProfile = profile(withID: inheritedProfileID) ?? defaultProfile
-        let summary = try await createHostSession(cwd: cwd, profile: resolvedProfile)
+        let summary: HostSessionSummary
+        if let remoteTarget = focusedSummary.sshTarget, !remoteTarget.isEmpty {
+            // The focused Session pinned its remote target; the new split joins
+            // the same host rather than following a later Runner edit.
+            summary = try await createRemoteHostSession(
+                runnerID: focusedSummary.runnerID.flatMap(UUID.init(uuidString:)),
+                runnerName: focusedSummary.runnerName ?? remoteTarget,
+                sshTarget: remoteTarget,
+            )
+        } else {
+            let cwd = cwd(forSession: focusedPane.sessionID)
+            let inheritedProfileID = focusedSummary.profileID.flatMap(UUID.init(uuidString:))
+            let resolvedProfile = profile(withID: inheritedProfileID) ?? defaultProfile
+            summary = try await createHostSession(cwd: cwd, profile: resolvedProfile)
+        }
         guard let workspaceIndex = selectedWorkspaceIndex,
               let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == tab.id })
         else { return }
@@ -574,11 +601,88 @@ final class AppModel {
             environment: profile.environment.isEmpty ? nil : profile.environment,
             startupCommand: profile.resolvedStartupCommand,
             profileID: profile.id.uuidString,
+            runnerID: localRunner.id.uuidString,
+            runnerName: localRunner.name,
             columns: 100,
             rows: 30,
         )
         sessions[summary.id] = summary
         return summary
+    }
+
+    private func createRemoteHostSession(
+        runnerID: UUID?,
+        runnerName: String,
+        sshTarget: String,
+        remoteAttachOnly: Bool = false,
+    ) async throws -> HostSessionSummary {
+        let summary = try await host.createSession(
+            id: UUID(),
+            cwd: nil,
+            shell: nil,
+            arguments: nil,
+            environment: nil,
+            startupCommand: nil,
+            profileID: nil,
+            runnerID: runnerID?.uuidString,
+            runnerName: runnerName,
+            sshTarget: sshTarget,
+            remoteAttachOnly: remoteAttachOnly,
+            columns: 100,
+            rows: 30,
+        )
+        sessions[summary.id] = summary
+        return summary
+    }
+
+    /// Re-attaches a disconnected remote Session to its existing tmux session.
+    func reconnectSession(_ sessionID: String) async throws {
+        guard let summary = sessions[sessionID] else {
+            throw AppModelError.sessionNotFound
+        }
+        guard summary.sshTarget != nil else {
+            throw AppModelError.notReconnectable
+        }
+        do {
+            let updated = try await host.reconnectSession(sessionID)
+            sessions[sessionID] = updated
+            notify()
+        } catch {
+            throw error
+        }
+    }
+
+    func endSession(_ sessionID: String) async throws {
+        try await host.endSession(sessionID)
+    }
+
+    func runnerDisplayName(forSession sessionID: String) -> String {
+        guard let summary = sessions[sessionID] else { return "Local" }
+        if let name = summary.runnerName, !name.isEmpty {
+            return name
+        }
+        if let runnerID = summary.runnerID.flatMap(UUID.init(uuidString:)),
+           let runner = runner(withID: runnerID)
+        {
+            return runner.name
+        }
+        if let target = summary.sshTarget, !target.isEmpty {
+            return target
+        }
+        return "Local"
+    }
+
+    func isRemoteSession(_ sessionID: String) -> Bool {
+        sessions[sessionID]?.sshTarget != nil
+    }
+
+    func canReconnectSession(_ sessionID: String) -> Bool {
+        guard let summary = sessions[sessionID] else { return false }
+        return summary.sshTarget != nil && !summary.isRunning
+    }
+
+    func remoteTarget(forSession sessionID: String) -> String? {
+        sessions[sessionID]?.sshTarget
     }
 
     private func normalizeRunners() {
@@ -676,5 +780,23 @@ final class AppModel {
 
     private func notify() {
         onChange?()
+    }
+}
+
+
+private enum AppModelError: LocalizedError {
+    case runnerNeedsSSHTarget(String)
+    case sessionNotFound
+    case notReconnectable
+
+    var errorDescription: String? {
+        switch self {
+        case let .runnerNeedsSSHTarget(name):
+            "Runner “\(name)” has no SSH target. Add one in Settings > Runners."
+        case .sessionNotFound:
+            "That session no longer exists."
+        case .notReconnectable:
+            "Only disconnected remote sessions can be reconnected."
+        }
     }
 }

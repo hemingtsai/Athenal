@@ -18,7 +18,7 @@ public enum HostClientError: Error, LocalizedError, Sendable {
 public protocol HostTerminalSink: AnyObject, Sendable {
     func hostReceiveReplay(_ data: Data)
     func hostReceiveOutput(_ data: Data)
-    func hostFinish(exitCode: Int32?, signal: Int32?)
+    func hostFinish(exitCode: Int32?, signal: Int32?, runtimeMilliseconds: UInt64)
 }
 
 /// Client for the local Session Host. One client owns one socket and can
@@ -83,12 +83,16 @@ public final class HostClient: @unchecked Sendable {
 
     public func createSession(
         id: UUID,
-        cwd: String,
+        cwd: String? = nil,
         shell: String? = nil,
         arguments: [String]? = nil,
         environment: [String: String]? = nil,
         startupCommand: String? = nil,
         profileID: String? = nil,
+        runnerID: String? = nil,
+        runnerName: String? = nil,
+        sshTarget: String? = nil,
+        remoteAttachOnly: Bool? = nil,
         columns: Int = 80,
         rows: Int = 24,
     ) async throws -> HostSessionSummary {
@@ -103,8 +107,20 @@ public final class HostClient: @unchecked Sendable {
             profileID: profileID,
             cols: columns,
             rows: rows,
+            runnerID: runnerID,
+            runnerName: runnerName,
+            sshTarget: sshTarget,
+            remoteAttachOnly: remoteAttachOnly,
         )
         let reply = try await request(message)
+        guard let summary = reply.summary else {
+            throw HostClientError.host("Session Host returned no summary.")
+        }
+        return summary
+    }
+
+    public func reconnectSession(_ sessionID: String) async throws -> HostSessionSummary {
+        let reply = try await request(HostRequest(op: HostOperation.reconnect, session: sessionID))
         guard let summary = reply.summary else {
             throw HostClientError.host("Session Host returned no summary.")
         }
@@ -328,7 +344,11 @@ public final class HostClient: @unchecked Sendable {
         case HostEventName.exit:
             guard let sessionID = event.session else { return }
             for sink in sinks(forSession: sessionID) {
-                sink.hostFinish(exitCode: event.exitCode, signal: event.exitSignal)
+                sink.hostFinish(
+                    exitCode: event.exitCode,
+                    signal: event.exitSignal,
+                    runtimeMilliseconds: event.runtimeMilliseconds ?? 0,
+                )
             }
             onLifecycleEvent?(event)
         case HostEventName.error:

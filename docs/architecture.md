@@ -109,18 +109,28 @@ The current development tree implements:
   bundled Ghostty scripts, in-app unread markers, a Daemon menu-bar unread count, and
   UserNotifications delivery that opens the originating Session when clicked.
   Notifications can be turned off in Settings and the system permission pane is
-  linked from there.
+  linked from there;
+- local and remote Runners managed in Settings, with a Runner chooser for new
+  Sessions. Remote Sessions use `/usr/bin/ssh -tt` and one dedicated tmux
+  session per pane on the `athenal` tmux socket, with the tmux status line
+  hidden. Detach or network loss leaves remote tmux running and a disconnected
+  Session can be reattached with Reconnect Session. End Session asks the remote
+  tmux server to kill its Session, and a missing tmux prints installation
+  guidance in the terminal. Child processes start with a clean signal
+  environment so SIGWINCH resizes reach ssh, tmux and interactive programs.
 
-The focused pane is the only one allowed to send input, terminal responses, or
-PTY resize requests; other mirrored panes render the stream read-only. Today
-mirrored panes attach through the Host's bounded replay journal. The binary
-snapshot protocol remains the next step for exact mirror resynchronisation and
-long-session retention.
+Each Session has at most one interactive view, preferring the focused pane.
+That view may send input, terminal responses, and PTY resize requests; other
+views of the same Session render read-only. A non-focused split pane still owns
+the size of its distinct Session. Today mirrored panes attach through the
+Host's bounded replay journal. The binary snapshot protocol remains the next
+step for exact mirror resynchronisation and long-session retention.
 
 Still ahead before 1.0: snapshots/retention (the Host currently keeps a bounded
-in-memory VT replay journal), fresh-snapshot mirror resynchronisation, multiple
-windows, SSH/tmux runners, Sparkle updates, localisation, bundled fonts and app
-icon, and the signed release pipeline.
+in-memory VT replay journal), fresh-snapshot mirror resynchronisation, remote
+Session metadata restoration after a Host restart or full quit, multiple
+windows, Sparkle updates, localisation, bundled fonts and app icon, and the
+signed release pipeline.
 
 ## Repository and release
 

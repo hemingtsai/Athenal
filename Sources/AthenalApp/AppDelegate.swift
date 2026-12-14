@@ -29,6 +29,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController?.newSessionWithProfileAction(sender)
     }
 
+    @objc func newSessionWithRunnerFromMenu(_ sender: Any?) {
+        windowController?.newSessionWithRunnerAction(sender)
+    }
+
+    @objc func endSessionFromMenu(_ sender: Any?) {
+        windowController?.endSessionAction(sender)
+    }
+
+    @objc func reconnectSessionFromMenu(_ sender: Any?) {
+        windowController?.reconnectSessionAction(sender)
+    }
+
     @objc func newWorkspaceFromMenu(_ sender: Any?) {
         windowController?.newWorkspaceAction(sender)
     }

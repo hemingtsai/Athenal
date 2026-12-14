@@ -53,6 +53,7 @@ public enum HostOperation {
     public static let resize = "resize"
     public static let setTitle = "setTitle"
     public static let setCwd = "setCwd"
+    public static let reconnect = "reconnect"
     public static let end = "end"
     public static let shutdown = "shutdown"
 }
@@ -84,6 +85,10 @@ public struct HostRequest: Codable, Sendable {
     public var rows: Int?
     public var data: Data?
     public var title: String?
+    public var runnerID: String?
+    public var runnerName: String?
+    public var sshTarget: String?
+    public var remoteAttachOnly: Bool?
 
     public init(
         id: String? = nil,
@@ -100,6 +105,10 @@ public struct HostRequest: Codable, Sendable {
         rows: Int? = nil,
         data: Data? = nil,
         title: String? = nil,
+        runnerID: String? = nil,
+        runnerName: String? = nil,
+        sshTarget: String? = nil,
+        remoteAttachOnly: Bool? = nil,
     ) {
         self.id = id
         self.op = op
@@ -115,6 +124,10 @@ public struct HostRequest: Codable, Sendable {
         self.rows = rows
         self.data = data
         self.title = title
+        self.runnerID = runnerID
+        self.runnerName = runnerName
+        self.sshTarget = sshTarget
+        self.remoteAttachOnly = remoteAttachOnly
     }
 }
 
@@ -132,6 +145,10 @@ public struct HostSessionSummary: Codable, Sendable, Equatable {
     public var exitSignal: Int32?
     public var exitAt: Date?
     public var journalBytes: Int
+    public var runnerID: String?
+    public var runnerName: String?
+    public var sshTarget: String?
+    public var tmuxSession: String?
 
     public init(
         id: String,
@@ -147,6 +164,10 @@ public struct HostSessionSummary: Codable, Sendable, Equatable {
         exitSignal: Int32? = nil,
         exitAt: Date? = nil,
         journalBytes: Int = 0,
+        runnerID: String? = nil,
+        runnerName: String? = nil,
+        sshTarget: String? = nil,
+        tmuxSession: String? = nil,
     ) {
         self.id = id
         self.title = title
@@ -161,6 +182,10 @@ public struct HostSessionSummary: Codable, Sendable, Equatable {
         self.exitSignal = exitSignal
         self.exitAt = exitAt
         self.journalBytes = journalBytes
+        self.runnerID = runnerID
+        self.runnerName = runnerName
+        self.sshTarget = sshTarget
+        self.tmuxSession = tmuxSession
     }
 }
 

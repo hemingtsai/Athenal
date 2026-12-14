@@ -30,7 +30,8 @@ final class TerminalIOGate: @unchecked Sendable {
 final class TerminalPaneController: NSViewController,
     TerminalSurfaceTitleDelegate,
     TerminalSurfaceGridResizeDelegate,
-    TerminalSurfacePwdDelegate
+    TerminalSurfacePwdDelegate,
+    TerminalSurfaceCloseDelegate
 {
     let sessionID: String
     private let host: HostClient
@@ -49,6 +50,16 @@ final class TerminalPaneController: NSViewController,
         builder.withWindowPaddingX(12)
         builder.withWindowPaddingY(10)
         builder.withCustom("keybind", "clear")
+        // Athenal presents exited Sessions itself (status bar, sidebar,
+        // Reconnect, final screen). Ghostty's built-in "command failed to
+        // launch" panel treats any exit faster than this threshold as a failed
+        // launch. Set the threshold to zero and report at least 1 ms so an
+        // exited Session is never misreported as a launch failure.
+        builder.withCustom("abnormal-command-exit-runtime", "0")
+        // Keep the final screen visible after a Session exits instead of
+        // letting Ghostty close the view immediately. Acknowledge the exit
+        // message with a key press, which becomes a close-view request.
+        builder.withCustom("wait-after-command", "true")
         builder.withCustom("keybind", "super+c=copy_to_clipboard:mixed")
         builder.withCustom("keybind", "super+v=paste_from_clipboard")
         builder.withCustom("keybind", "super+a=select_all")
@@ -62,6 +73,7 @@ final class TerminalPaneController: NSViewController,
     var onTitleChange: ((String) -> Void)?
     var onCwdChange: ((String) -> Void)?
     var onGridSizeChange: ((Int, Int) -> Void)?
+    var onCloseRequest: (() -> Void)?
 
     private(set) var columns: Int
     private(set) var rows: Int
@@ -189,5 +201,14 @@ final class TerminalPaneController: NSViewController,
 
     func terminalDidChangeWorkingDirectory(_ path: String) {
         onCwdChange?(path)
+    }
+
+    func terminalDidClose(processAlive: Bool) {
+        // Ghostty asks to close the view when the user acknowledges an exited
+        // terminal. Do not let that end the Session; close only this view so
+        // the Session remains available in the sidebar. A live process is
+        // never closed by this path because Athenal owns view lifecycle.
+        guard !processAlive else { return }
+        onCloseRequest?()
     }
 }

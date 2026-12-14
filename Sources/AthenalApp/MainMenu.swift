@@ -68,8 +68,30 @@ enum MainMenu {
             to: fileMenu,
         )
         addCommand(
+            .newSessionWithRunner,
+            action: #selector(AppDelegate.newSessionWithRunnerFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: fileMenu,
+        )
+        addCommand(
             .newWorkspace,
             action: #selector(AppDelegate.newWorkspaceFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: fileMenu,
+        )
+        fileMenu.addItem(.separator())
+        addCommand(
+            .endSession,
+            action: #selector(AppDelegate.endSessionFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: fileMenu,
+        )
+        addCommand(
+            .reconnectSession,
+            action: #selector(AppDelegate.reconnectSessionFromMenu(_:)),
             target: target,
             settings: settings,
             to: fileMenu,

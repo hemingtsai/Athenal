@@ -36,7 +36,14 @@ final class StatusBarView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(runner: String?, cwd: String?, columns: Int?, rows: Int?) {
+    func update(
+        runner: String?,
+        cwd: String?,
+        columns: Int?,
+        rows: Int?,
+        dotColor: NSColor = AthenalColor.ok,
+    ) {
+        dotView.color = dotColor
         if let runner, let cwd, let columns, let rows {
             runnerLabel.stringValue = runner
             cwdLabel.stringValue = (cwd as NSString).abbreviatingWithTildeInPath
@@ -65,7 +72,7 @@ final class StatusBarView: NSView {
         runnerLabel.frame = NSRect(
             x: 24,
             y: (height - runnerLabel.frame.height) / 2,
-            width: min(runnerLabel.frame.width, 100),
+            width: min(runnerLabel.frame.width, 220),
             height: runnerLabel.frame.height,
         )
         sizeLabel.sizeToFit()
@@ -101,10 +108,14 @@ final class StatusBarView: NSView {
 
 @MainActor
 final class StatusDotView: NSView {
+    var color: NSColor = AthenalColor.ok {
+        didSet { needsDisplay = true }
+    }
+
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        AthenalColor.ok.setFill()
+        color.setFill()
         NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)).fill()
     }
 

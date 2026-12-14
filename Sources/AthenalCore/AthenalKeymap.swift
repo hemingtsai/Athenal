@@ -59,9 +59,12 @@ public struct AthenalKeyCombo: Codable, Sendable, Hashable {
 public enum AthenalCommandID: String, CaseIterable, Codable, Sendable {
     case newSession
     case newSessionWithProfile
+    case newSessionWithRunner
     case newWorkspace
     case closeView
     case closeTab
+    case endSession
+    case reconnectSession
     case toggleSidebar
     case splitRight
     case splitDown
@@ -99,9 +102,12 @@ public enum AthenalCommands {
     public static let all: [AthenalCommandDefinition] = [
         .init(id: .newSession, title: "New Session", group: "Session", defaultCombo: .init(key: "t", modifiers: [.command])),
         .init(id: .newSessionWithProfile, title: "New Session with Profile…", group: "Session", defaultCombo: .init(key: "t", modifiers: [.command, .shift])),
+        .init(id: .newSessionWithRunner, title: "New Session with Runner…", group: "Session", defaultCombo: .unbound),
         .init(id: .newWorkspace, title: "New Workspace…", group: "Session", defaultCombo: .init(key: "n", modifiers: [.command, .shift])),
         .init(id: .closeView, title: "Close View", group: "Session", defaultCombo: .init(key: "w", modifiers: [.command])),
         .init(id: .closeTab, title: "Close Tab", group: "Session", defaultCombo: .init(key: "w", modifiers: [.command, .option])),
+        .init(id: .endSession, title: "End Session…", group: "Session", defaultCombo: .unbound),
+        .init(id: .reconnectSession, title: "Reconnect Session", group: "Session", defaultCombo: .unbound),
         .init(id: .toggleSidebar, title: "Toggle Sidebar", group: "Layout", defaultCombo: .init(key: "b", modifiers: [.command])),
         .init(id: .splitRight, title: "Split Right", group: "Layout", defaultCombo: .init(key: "d", modifiers: [.command])),
         .init(id: .splitDown, title: "Split Down", group: "Layout", defaultCombo: .init(key: "d", modifiers: [.command, .shift])),

@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,18 @@ int main(int argc, char **argv) {
         fprintf(stderr, "athenal-pty-exec: chdir(%s): %s\n", argv[1], strerror(errno));
         return 126;
     }
+
+    // A terminal child expects the ordinary signal environment. In
+    // particular, SIGWINCH and SIGPIPE must not inherit an ignored or blocked
+    // state from the host application, or resizing the PTY will never reach
+    // interactive programs such as ssh and full-screen terminals.
+    for (int sig = 1; sig < NSIG; sig++) {
+        if (sig == SIGKILL || sig == SIGSTOP) continue;
+        signal(sig, SIG_DFL);
+    }
+    sigset_t empty_mask;
+    sigemptyset(&empty_mask);
+    sigprocmask(SIG_SETMASK, &empty_mask, NULL);
 
     execvp(argv[2], argv + 2);
     fprintf(stderr, "athenal-pty-exec: exec(%s): %s\n", argv[2], strerror(errno));

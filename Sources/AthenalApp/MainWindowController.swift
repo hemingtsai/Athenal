@@ -109,6 +109,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         presentProfileChooser()
     }
 
+    @objc func newSessionWithRunnerAction(_ sender: Any?) {
+        presentRunnerChooser()
+    }
+
+    @objc func endSessionAction(_ sender: Any?) {
+        confirmEndActiveSession()
+    }
+
+    @objc func reconnectSessionAction(_ sender: Any?) {
+        reconnectActiveSession()
+    }
+
     @objc func toggleSidebarAction(_ sender: Any?) {
         toggleSidebar()
     }
@@ -216,9 +228,33 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func updateAuthoritativePane() {
-        let active = model.activePaneID
+        guard let tab = model.selectedTab else {
+            for controller in paneControllers.values {
+                controller.setAuthoritative(false)
+            }
+            return
+        }
+        let activePaneID = tab.focusedPaneID
+        let activeSessionID = tab.panes.first { $0.id == activePaneID }?.sessionID
+        var firstPaneBySession: [String: UUID] = [:]
+        for pane in tab.panes where firstPaneBySession[pane.sessionID] == nil {
+            firstPaneBySession[pane.sessionID] = pane.id
+        }
         for (paneID, controller) in paneControllers {
-            controller.setAuthoritative(paneID == active)
+            guard let pane = tab.panes.first(where: { $0.id == paneID }) else {
+                controller.setAuthoritative(false)
+                continue
+            }
+            let authoritative: Bool
+            if pane.sessionID == activeSessionID {
+                authoritative = paneID == activePaneID
+            } else {
+                // A split pane in a different Session still needs to own the
+                // PTY size of that Session while it is visible. For mirrored
+                // views of the same Session, only one view may be interactive.
+                authoritative = firstPaneBySession[pane.sessionID] == paneID
+            }
+            controller.setAuthoritative(authoritative)
         }
     }
 
@@ -304,6 +340,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let self, self.model.activePaneID == pane.id else { return }
             self.updateStatusBar()
         }
+        controller.onCloseRequest = { [weak self] in
+            self?.model.closePane(pane.id)
+        }
         return controller
     }
 
@@ -324,6 +363,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                     id: id,
                     title: summary.title,
                     isRunning: summary.isRunning,
+                    runnerName: summary.sshTarget == nil ? "local" : model.runnerDisplayName(forSession: id),
                     hasUnread: model.unreadSessionIDs.contains(id),
                 )
             }
@@ -349,11 +389,29 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         let controller = paneControllers[pane.id]
+        let runnerName = model.runnerDisplayName(forSession: pane.sessionID)
+        let runnerText: String
+        let dotColor: NSColor
+        if summary.isRunning {
+            runnerText = runnerName
+            dotColor = AthenalColor.ok
+        } else {
+            let state = summary.sshTarget == nil ? "exited" : "disconnected"
+            if let code = summary.exitCode, code != 0 {
+                runnerText = "\(runnerName) · \(state) (\(code))"
+            } else if let signal = summary.exitSignal {
+                runnerText = "\(runnerName) · \(state) (signal \(signal))"
+            } else {
+                runnerText = "\(runnerName) · \(state)"
+            }
+            dotColor = summary.sshTarget == nil ? AthenalColor.muted : AthenalColor.warning
+        }
         contentView.statusBar.update(
-            runner: summary.isRunning ? "Local" : "Local · exited",
+            runner: runnerText,
             cwd: summary.cwd,
             columns: controller?.columns ?? summary.cols,
             rows: controller?.rows ?? summary.rows,
+            dotColor: dotColor,
         )
     }
 
@@ -537,6 +595,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 self.createNewSession(in: nil)
             case .newSessionWithProfile:
                 self.presentProfileChooser()
+            case .newSessionWithRunner:
+                self.presentRunnerChooser()
+            case .endSession:
+                self.confirmEndActiveSession()
+            case .reconnectSession:
+                self.reconnectActiveSession()
             case .newWorkspace:
                 self.promptForNewWorkspace()
             case .closeView:
@@ -573,12 +637,123 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Actions
 
+    private func presentRunnerChooser() {
+        guard let window else { return }
+        let candidates = model.runners.filter { $0.isLocal || $0.resolvedSSHTarget != nil }
+        guard !candidates.isEmpty else { return }
+
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 26), pullsDown: false)
+        popup.setAccessibilityLabel("Runner")
+        for runner in candidates {
+            let title: String
+            if runner.isLocal {
+                title = "Local"
+            } else if let target = runner.resolvedSSHTarget {
+                title = "\(runner.name) — \(target)"
+            } else {
+                title = runner.name
+            }
+            popup.addItem(withTitle: title)
+            popup.lastItem?.representedObject = runner.id.uuidString
+        }
+        if let localIndex = popup.itemArray.firstIndex(where: {
+            (($0.representedObject as? String) == AthenalRunner.localID.uuidString)
+        }) {
+            popup.selectItem(at: localIndex)
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "New Session with Runner"
+        alert.informativeText = "Choose where the new session runs. Local sessions use the default profile. Add or edit remote runners in Settings > Runners."
+        alert.accessoryView = popup
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn,
+                  let raw = popup.selectedItem?.representedObject as? String,
+                  let runnerID = UUID(uuidString: raw)
+            else { return }
+            Task { @MainActor [weak self] in
+                do {
+                    try await self?.model.createSession(runnerID: runnerID)
+                } catch {
+                    self?.presentError(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func confirmEndActiveSession() {
+        guard let window,
+              let sessionID = model.activeSessionID,
+              let summary = model.session(sessionID)
+        else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "End Session?"
+        if summary.sshTarget != nil {
+            alert.informativeText = "This ends the remote tmux session when it can be reached and closes every view of this Session. Local files on the remote host are unchanged."
+        } else {
+            alert.informativeText = "This terminates the running process and closes every view of this Session."
+        }
+        alert.addButton(withTitle: "End Session")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            Task { @MainActor [weak self] in
+                do {
+                    try await self?.model.endSession(sessionID)
+                } catch {
+                    self?.presentError(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func reconnectActiveSession() {
+        guard let sessionID = model.activeSessionID,
+              let summary = model.session(sessionID)
+        else {
+            return
+        }
+        guard model.canReconnectSession(sessionID) else {
+            if summary.sshTarget == nil {
+                presentError("Only remote sessions can be reconnected.")
+            } else {
+                presentError("This remote session is already connected.")
+            }
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await self.model.reconnectSession(sessionID)
+                self.resetControllers(forSession: sessionID)
+                self.layoutSignature = nil
+                self.modelDidChange()
+                self.scheduleFocus()
+            } catch {
+                self.presentError(error.localizedDescription)
+            }
+        }
+    }
+
+    private func resetControllers(forSession sessionID: String) {
+        guard let tab = model.selectedTab else { return }
+        let paneIDs = Set(tab.panes.filter { $0.sessionID == sessionID }.map(\.id))
+        for paneID in paneIDs {
+            paneControllers.removeValue(forKey: paneID)?.detach()
+        }
+    }
+
     private func presentProfileChooser() {
         guard let window else { return }
         let profiles = model.profiles
         guard !profiles.isEmpty else { return }
 
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+        popup.setAccessibilityLabel("Profile")
         for profile in profiles {
             let title = profile.isDefault && profile.name.lowercased() != "default"
                 ? "\(profile.name) (Default)"

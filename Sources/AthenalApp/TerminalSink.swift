@@ -21,7 +21,7 @@ final class TerminalSink: HostTerminalSink, @unchecked Sendable {
         terminal.receive(data)
     }
 
-    func hostFinish(exitCode: Int32?, signal: Int32?) {
+    func hostFinish(exitCode: Int32?, signal: Int32?, runtimeMilliseconds: UInt64) {
         let status: UInt32
         if let exitCode {
             status = UInt32(bitPattern: exitCode)
@@ -30,6 +30,13 @@ final class TerminalSink: HostTerminalSink, @unchecked Sendable {
         } else {
             status = 0
         }
-        terminal.finish(exitCode: status, runtimeMilliseconds: 0)
+        // Ghostty treats exits at or below its abnormal-exit threshold as a
+        // failed launch. TerminalPaneController sets that threshold to zero;
+        // reporting at least one millisecond keeps an exited Session's final
+        // output visible instead of replacing it with a launch error.
+        terminal.finish(
+            exitCode: status,
+            runtimeMilliseconds: max(1, runtimeMilliseconds),
+        )
     }
 }

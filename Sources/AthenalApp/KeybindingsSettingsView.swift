@@ -144,6 +144,8 @@ final class KeybindingsSettingsView: FlippedView {
         color: AthenalColor.textSecondary,
     )
     private let topHairline = HairlineView()
+    private let rowsScrollView = NSScrollView()
+    private let rowsDocumentView = FlippedView()
     private let messageLabel = PassthroughLabel(
         text: "",
         font: AthenalFont.serif(size: 12),
@@ -162,6 +164,12 @@ final class KeybindingsSettingsView: FlippedView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         restoreDefaultsButton.target = self
+        rowsScrollView.drawsBackground = false
+        rowsScrollView.borderType = .noBorder
+        rowsScrollView.hasVerticalScroller = true
+        rowsScrollView.autohidesScrollers = true
+        rowsScrollView.scrollerStyle = .overlay
+        rowsScrollView.documentView = rowsDocumentView
         for definition in AthenalCommands.all {
             let row = KeybindingRowView(
                 commandID: definition.id,
@@ -173,11 +181,12 @@ final class KeybindingsSettingsView: FlippedView {
             )
             row.onActivate = { [weak self] in self?.startRecording(definition.id) }
             rowViews[definition.id] = row
-            addSubview(row)
+            rowsDocumentView.addSubview(row)
         }
         addSubview(titleLabel)
         addSubview(subtitleLabel)
         addSubview(topHairline)
+        addSubview(rowsScrollView)
         addSubview(messageLabel)
         addSubview(restoreDefaultsButton)
     }
@@ -227,6 +236,7 @@ final class KeybindingsSettingsView: FlippedView {
         installKeyMonitor()
         if let row = rowViews[commandID] {
             window?.makeFirstResponder(row)
+            row.scrollToVisible(row.bounds)
         }
         setMessage("Press a shortcut for \(AthenalCommands.definition(for: commandID).title).", isError: false)
     }
@@ -362,12 +372,23 @@ final class KeybindingsSettingsView: FlippedView {
             height: max(22, buttonSize.height),
         )
         topHairline.frame = NSRect(x: 28, y: 94, width: bounds.width - 56, height: 1)
-
+        rowsScrollView.frame = NSRect(
+            x: 0,
+            y: 100,
+            width: bounds.width,
+            height: max(0, 432),
+        )
+        let documentWidth = max(0, rowsScrollView.contentSize.width)
+        let documentHeight = max(
+            CGFloat(AthenalCommands.all.count) * 25 + 8,
+            rowsScrollView.contentSize.height,
+        )
+        rowsDocumentView.frame = NSRect(x: 0, y: 0, width: documentWidth, height: documentHeight)
         for (index, definition) in AthenalCommands.all.enumerated() {
             rowViews[definition.id]?.frame = NSRect(
                 x: 20,
-                y: 100 + CGFloat(index) * 25,
-                width: bounds.width - 40,
+                y: 4 + CGFloat(index) * 25,
+                width: max(0, documentWidth - 40),
                 height: 25,
             )
         }

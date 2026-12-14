@@ -5,6 +5,7 @@ struct SidebarSessionItem {
     let id: String
     let title: String
     let isRunning: Bool
+    var runnerName: String = "local"
     var hasUnread: Bool = false
 }
 
@@ -192,7 +193,14 @@ final class SidebarSessionRowView: SidebarBaseRowView {
     private let titleLabel: PassthroughLabel
     private let runnerLabel: PassthroughLabel
 
-    init(sessionID: String, title: String, isRunning: Bool, hasUnread: Bool = false, isSelected: Bool) {
+    init(
+        sessionID: String,
+        title: String,
+        isRunning: Bool,
+        runnerName: String = "local",
+        hasUnread: Bool = false,
+        isSelected: Bool,
+    ) {
         self.sessionID = sessionID
         self.isRunning = isRunning
         self.hasUnread = hasUnread
@@ -202,7 +210,7 @@ final class SidebarSessionRowView: SidebarBaseRowView {
             color: isSelected ? AthenalColor.text : AthenalColor.textSecondary,
         )
         runnerLabel = PassthroughLabel(
-            text: "local",
+            text: runnerName,
             font: AthenalFont.mono(size: 9),
             color: AthenalColor.muted,
             alignment: .right,
@@ -214,7 +222,7 @@ final class SidebarSessionRowView: SidebarBaseRowView {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(
-            "Session \(title), \(isRunning ? "running" : "exited")\(hasUnread ? ", unread" : "")",
+            "Session \(title), \(isRunning ? "running" : "exited"), \(runnerName)\(hasUnread ? ", unread" : "")",
         )
     }
 
@@ -364,6 +372,7 @@ final class SidebarView: NSView {
                     sessionID: session.id,
                     title: session.title,
                     isRunning: session.isRunning,
+                    runnerName: session.runnerName,
                     hasUnread: session.hasUnread,
                     isSelected: workspaceSelected && activeSessionID == session.id,
                 )
