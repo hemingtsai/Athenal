@@ -37,11 +37,11 @@ Session Host (one process per logged-in user)
   '- ssh -> remote tmux sessions
 ```
 
-- The Daemon persists workspaces, local profiles, settings (including keymap
-  overrides), and window/tab/pane layout in the current state document, and is
-  the intended home for runners, sessions and ended-session snapshots. It starts
-  at login as an SMAppService login item. A normal Quit exits successfully; the
-  GUI starts the helper again on demand.
+- The Daemon persists workspaces, local profiles, runners, remote Session
+  records, settings (including keymap overrides), and window/tab/pane layout in
+  the current state document, and is the intended home for ended-session
+  snapshots. It starts at login as an SMAppService login item. A normal Quit
+  exits successfully; the GUI starts the helper again on demand.
 - The Session Host owns live terminals, terminal mirrors, PTY/SSH connectors,
   shell-integration state, and notification events. It survives a Daemon
   or GUI exit. A Host crash interrupts local sessions; remote tmux survives.
@@ -114,10 +114,13 @@ The current development tree implements:
   Sessions. Remote Sessions use `/usr/bin/ssh -tt` and one dedicated tmux
   session per pane on the `athenal` tmux socket, with the tmux status line
   hidden. Detach or network loss leaves remote tmux running and a disconnected
-  Session can be reattached with Reconnect Session. End Session asks the remote
-  tmux server to kill its Session, and a missing tmux prints installation
-  guidance in the terminal. Child processes start with a clean signal
-  environment so SIGWINCH resizes reach ssh, tmux and interactive programs.
+  Session can be reattached with Reconnect Session. Remote Session metadata is
+  durable, so detached Sessions are restored after a Host restart or a full
+  Athenal quit. End Session asks the remote tmux server to kill its Session, and
+  a missing tmux prints installation guidance in the terminal. The tray Quit
+  flow asks separately whether remote tmux sessions should be kept or ended.
+  Child processes start with a clean signal environment so SIGWINCH resizes
+  reach ssh, tmux and interactive programs.
 
 Each Session has at most one interactive view, preferring the focused pane.
 That view may send input, terminal responses, and PTY resize requests; other
@@ -128,7 +131,7 @@ step for exact mirror resynchronisation and long-session retention.
 
 Still ahead before 1.0: snapshots/retention (the Host currently keeps a bounded
 in-memory VT replay journal), fresh-snapshot mirror resynchronisation, remote
-Session metadata restoration after a Host restart or full quit, multiple
+working-directory inheritance from the remote shell's OSC 7 reports, multiple
 windows, Sparkle updates, localisation, bundled fonts and app icon, and the
 signed release pipeline.
 

@@ -66,7 +66,7 @@ final class WorkspaceStoreTests: XCTestCase {
 
         let loaded = try XCTUnwrap(try store.load())
         let workspace = try XCTUnwrap(loaded.workspaces.first)
-        XCTAssertEqual(loaded.version, 4)
+        XCTAssertEqual(loaded.version, 5)
         XCTAssertTrue(loaded.profiles.isEmpty)
         XCTAssertTrue(loaded.settings.notificationsEnabled)
         XCTAssertEqual(loaded.runners, [AthenalRunner.local()])
@@ -104,5 +104,22 @@ final class WorkspaceStoreTests: XCTestCase {
 
         let loaded = try XCTUnwrap(try store.load())
         XCTAssertEqual(loaded.workspaces.map(\.name), ["Two"])
+    }
+
+    func testRemoteSessionRecordsRoundTrip() throws {
+        let (store, directory) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let record = AthenalRemoteSessionRecord(
+            runnerID: UUID().uuidString,
+            runnerName: "openSUSE",
+            sshTarget: "orb",
+            tmuxSession: "athenal-test",
+        )
+        let state = AthenalUIState(remoteSessions: ["session-id": record])
+        try store.save(state)
+        let loaded = try XCTUnwrap(try store.load())
+        XCTAssertEqual(loaded.remoteSessions["session-id"], record)
+        XCTAssertEqual(loaded.version, 5)
     }
 }

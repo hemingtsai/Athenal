@@ -148,16 +148,21 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             var host: HostClient?
             var sessions: [HostSessionSummary] = []
-            if let candidate = try? HostClient() {
+            if let candidate = try? HostClient(requestTimeout: 20) {
                 host = candidate
                 sessions = (try? await candidate.listSessions()) ?? []
             }
 
-            if !sessions.isEmpty {
+            let localSessions = sessions.filter { $0.sshTarget == nil }
+            let remoteSessions = sessions.filter { $0.sshTarget != nil }
+
+            if !localSessions.isEmpty {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
                 alert.messageText = "Quit Athenal?"
-                alert.informativeText = "This ends \(sessions.count) local terminal session(s). Remote sessions are not managed yet."
+                alert.informativeText = remoteSessions.isEmpty
+                    ? "This ends \(localSessions.count) local terminal session(s)."
+                    : "This ends \(localSessions.count) local terminal session(s). You will be asked about remote sessions next."
                 alert.addButton(withTitle: "Quit")
                 alert.addButton(withTitle: "Cancel")
                 NSApp.activate(ignoringOtherApps: true)
@@ -168,26 +173,150 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
+            var endRemoteSessions = false
+            if !remoteSessions.isEmpty {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "Remote Sessions"
+                alert.informativeText = "There are \(remoteSessions.count) remote tmux session(s). Keep them running on their hosts so Athenal can reconnect after restart, or end them now?"
+                alert.addButton(withTitle: "Keep Remote Sessions")
+                alert.addButton(withTitle: "End Remote Sessions")
+                alert.addButton(withTitle: "Cancel")
+                NSApp.activate(ignoringOtherApps: true)
+                let response = alert.runModal()
+                if response == .alertSecondButtonReturn {
+                    endRemoteSessions = true
+                } else if response != .alertFirstButtonReturn {
+                    host?.close()
+                    return
+                }
+            }
+
+            // Close the GUI first so late state writes cannot race the
+            // Daemon's final state updates.
+            self.terminateMainApplication()
+
+            var shutdownSucceeded = true
             if let host {
                 do {
-                    try await host.shutdown()
+                    try await host.shutdown(killRemoteSessions: endRemoteSessions)
                 } catch {
                     // If the Host already disappeared there is nothing left to
                     // end; otherwise quit still proceeds so the user is not
                     // trapped in a menu-bar app that cannot close.
+                    shutdownSucceeded = false
                 }
                 host.close()
             }
 
-            for application in NSRunningApplication.runningApplications(
-                withBundleIdentifier: "app.athenal.desktop"
-            ) {
-                application.terminate()
+            if endRemoteSessions && shutdownSucceeded {
+                try? self.server?.clearRemoteSessionRecords()
             }
 
             self.server?.stop()
             NSApp.terminate(nil)
         }
+    }
+
+    private func terminateMainApplication() {
+        let pids = discoverMainApplicationPIDs()
+        guard !pids.isEmpty else { return }
+        for pid in pids {
+            if let application = NSRunningApplication(processIdentifier: pid), !application.isTerminated {
+                _ = application.terminate()
+            } else {
+                _ = kill(pid, SIGTERM)
+            }
+        }
+        if waitForExit(pids: pids, timeout: 1.5) {
+            return
+        }
+        for pid in pids where isRunning(pid) {
+            if let application = NSRunningApplication(processIdentifier: pid) {
+                _ = application.forceTerminate()
+            }
+        }
+        if waitForExit(pids: pids, timeout: 0.8) {
+            return
+        }
+        for pid in pids where isRunning(pid) {
+            let result = kill(pid, SIGKILL)
+        }
+        let exited = waitForExit(pids: pids, timeout: 1.0)
+    }
+
+    // LaunchServices can briefly fail to list a newly launched GUI from the
+    // login-item process. The process table is therefore authoritative for
+    // Quit; LaunchServices remains the fallback when that path is unavailable.
+    private func discoverMainApplicationPIDs() -> [pid_t] {
+        if let mainApplicationURL {
+            let pids = processTableMainApplicationPIDs(mainApp: mainApplicationURL)
+            if !pids.isEmpty {
+                return pids
+            }
+        }
+        return NSRunningApplication.runningApplications(
+            withBundleIdentifier: "app.athenal.desktop"
+        ).map(\.processIdentifier)
+    }
+
+    private func processTableMainApplicationPIDs(mainApp: URL) -> [pid_t] {
+        let executable = mainApp.appendingPathComponent("Contents/MacOS/Athenal").path
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/ps")
+        process.arguments = ["-axww", "-o", "pid=,command="]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return []
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0,
+              let output = String(data: data, encoding: .utf8)
+        else {
+            return []
+        }
+        var pids: [pid_t] = []
+        for line in output.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard let space = trimmed.firstIndex(where: { $0 == " " || $0 == "\t" }),
+                  let pid = Int32(String(trimmed[..<space]))
+            else {
+                continue
+            }
+            let command = trimmed[trimmed.index(after: space)...].trimmingCharacters(in: .whitespaces)
+            let matchesExecutable = command == executable
+                || command.hasPrefix(executable + " ")
+                || command.hasPrefix("\"" + executable + "\"")
+            guard matchesExecutable, !command.contains("--session-host") else {
+                continue
+            }
+            pids.append(pid)
+        }
+        return pids
+    }
+
+    private func waitForExit(pids: [pid_t], timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if !pids.contains(where: isRunning) {
+                return true
+            }
+            usleep(50_000)
+        }
+        return !pids.contains(where: isRunning)
+    }
+
+    private func isRunning(_ pid: pid_t) -> Bool {
+        guard pid > 0 else { return false }
+        if kill(pid, 0) == 0 {
+            return true
+        }
+        return errno == EPERM
     }
 
     private func presentFatal(_ title: String, _ message: String) {

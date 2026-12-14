@@ -67,4 +67,15 @@ final class HostProtocolTests: XCTestCase {
         reader.append(bytes)
         XCTAssertThrowsError(try reader.nextFrame())
     }
+
+    func testShutdownRequestCarriesRemoteDecision() throws {
+        let request = HostRequest(op: HostOperation.shutdown, killRemoteSessions: true)
+        let frame = try HostWire.encode(request)
+        var reader = HostFrameReader()
+        reader.append(frame)
+        let body = try XCTUnwrap(try reader.nextFrame())
+        let decoded = try HostWire.decode(HostRequest.self, from: body)
+        XCTAssertEqual(decoded.op, HostOperation.shutdown)
+        XCTAssertEqual(decoded.killRemoteSessions, true)
+    }
 }

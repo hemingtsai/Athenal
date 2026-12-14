@@ -202,18 +202,56 @@ public final class HostServer: @unchecked Sendable {
         case HostOperation.end:
             handleEnd(request, connection)
         case HostOperation.shutdown:
-            reply(to: request, on: connection, error: nil)
-            // Let the acknowledgement reach the client, then terminate every
-            // session and exit. Ending a session's PTY is deliberately part of
-            // Quit Athenal, and the client waits for this reply before it
-            // tears down the Daemon.
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                self?.stop()
-                exit(0)
-            }
+            handleShutdown(request, connection)
         default:
             reply(to: request, on: connection, error: "Unknown request: \(request.op)")
         }
+    }
+
+    private func handleShutdown(_ request: HostRequest, _ connection: HostConnection) {
+        let endRemoteSessions = request.killRemoteSessions ?? false
+        if endRemoteSessions {
+            lock.lock()
+            let remotes = sessions.values.compactMap { session -> (id: String, target: String)? in
+                guard let target = session.sshTarget else { return nil }
+                return (session.id, target)
+            }
+            lock.unlock()
+            if !remotes.isEmpty {
+                Self.terminateRemoteSessions(remotes)
+            }
+        }
+        reply(to: request, on: connection, error: nil)
+        // Let the acknowledgement reach the client, then terminate every
+        // session and exit. Ending a session's PTY is deliberately part of
+        // Quit Athenal, and the client waits for this reply before it
+        // tears down the Daemon.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.stop()
+            exit(0)
+        }
+    }
+
+    private static func terminateRemoteSessions(_ sessions: [(id: String, target: String)]) {
+        let group = DispatchGroup()
+        for session in sessions {
+            group.enter()
+            DispatchQueue.global(qos: .utility).async {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: RemoteSessionLaunch.sshPath)
+                process.arguments = RemoteSessionLaunch.killArguments(
+                    sessionID: session.id,
+                    sshTarget: session.target,
+                )
+                process.standardInput = FileHandle.nullDevice
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                try? process.run()
+                process.waitUntilExit()
+                group.leave()
+            }
+        }
+        _ = group.wait(timeout: .now() + 6)
     }
 
     private func handleList(_ request: HostRequest, _ connection: HostConnection) {

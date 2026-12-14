@@ -277,8 +277,11 @@ public final class HostClient: @unchecked Sendable {
     /// Ask the Session Host to terminate every local session and exit. The Host
     /// acknowledges before shutting down, so callers can wait for this method
     /// and know that sessions have been ended.
-    public func shutdown() async throws {
-        _ = try await request(HostRequest(op: HostOperation.shutdown))
+    public func shutdown(killRemoteSessions: Bool = false) async throws {
+        _ = try await request(HostRequest(
+            op: HostOperation.shutdown,
+            killRemoteSessions: killRemoteSessions,
+        ))
     }
 
     // MARK: - Reading

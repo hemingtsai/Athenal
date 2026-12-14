@@ -106,4 +106,28 @@ final class DaemonProtocolTests: XCTestCase {
         try await client.setUnreadCount(0)
         XCTAssertEqual(box.get(), 0)
     }
+
+    func testClearingRemoteSessionRecordsKeepsOtherState() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AthenalWorkspaceStore(fileURL: directory.appendingPathComponent("state.json"))
+        let service = DaemonStateService(store: store)
+        let record = AthenalRemoteSessionRecord(
+            runnerID: nil,
+            runnerName: "Remote",
+            sshTarget: "host",
+            tmuxSession: "athenal-test",
+        )
+        try service.save(AthenalUIState(
+            workspaces: [AthenalWorkspace(name: "General")],
+            remoteSessions: ["session": record],
+        ))
+        let socket = directory.appendingPathComponent("daemon.sock")
+        let server = try DaemonServer(socketPath: socket.path, service: service)
+        defer { server.stop() }
+        try server.clearRemoteSessionRecords()
+        let loaded = try XCTUnwrap(try service.load().state)
+        XCTAssertTrue(loaded.remoteSessions.isEmpty)
+        XCTAssertEqual(loaded.workspaces.map(\.name), ["General"])
+    }
 }

@@ -60,8 +60,10 @@ startup-command fields, a Settings window, Launch at Login control, a searchable
 Command Palette and Quick Open, configurable keybindings with a visual
 recorder, desktop notifications with unread markers, menu-bar counting and
 automatic local zsh and bash 4+ shell integration, and SSH + tmux Runners for
-remote Sessions. Workspace state is owned by the Daemon. The remaining 1.0 work
-is tracked in the milestones of this repository.
+remote Sessions. Detached remote Sessions are restored after a Host restart or
+a full quit, and the tray Quit flow asks separately whether remote tmux sessions
+should be kept or ended. Workspace state is owned by the Daemon. The remaining
+1.0 work is tracked in the milestones of this repository.
 
 ## License
 

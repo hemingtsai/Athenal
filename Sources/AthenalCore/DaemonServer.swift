@@ -28,6 +28,15 @@ public final class DaemonServer: @unchecked Sendable {
         }
     }
 
+    /// Removes remote Session records after the user explicitly chose to end
+    /// remote sessions during Quit. Called after the GUI is terminated so no
+    /// client can overwrite the cleared document.
+    public func clearRemoteSessionRecords() throws {
+        try service.update { state in
+            state.remoteSessions.removeAll()
+        }
+    }
+
     public func stop() {
         lock.lock()
         let alreadyStopped = stopped

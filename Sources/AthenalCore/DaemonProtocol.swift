@@ -83,4 +83,17 @@ public final class DaemonStateService: @unchecked Sendable {
         cached = state
         didLoad = true
     }
+
+    public func update(_ transform: (inout AthenalUIState) -> Void) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if !didLoad {
+            cached = try store.load()
+            didLoad = true
+        }
+        guard var state = cached else { return }
+        transform(&state)
+        try store.save(state)
+        cached = state
+    }
 }

@@ -35,9 +35,11 @@ final class AppModel {
         let model = AppModel(host: host, daemon: daemon, state: loaded.state ?? AthenalUIState())
         for summary in summaries {
             model.sessions[summary.id] = summary
+            model.rememberRemoteSession(summary)
         }
-        try await model.bootstrap(hadSavedState: loaded.hadState)
         model.installHostObservers()
+        await model.restoreRemoteSessions()
+        try await model.bootstrap(hadSavedState: loaded.hadState)
         model.publishUnreadCount()
         return model
     }
@@ -216,6 +218,7 @@ final class AppModel {
             }
             state.workspaces[index] = workspace
         }
+        state.remoteSessions = state.remoteSessions.filter { liveIDs.contains($0.key) }
     }
 
     private func installHostObservers() {
@@ -632,7 +635,59 @@ final class AppModel {
             rows: 30,
         )
         sessions[summary.id] = summary
+        rememberRemoteSession(summary)
         return summary
+    }
+
+    private func rememberRemoteSession(_ summary: HostSessionSummary) {
+        guard let sshTarget = summary.sshTarget, let tmuxSession = summary.tmuxSession else {
+            return
+        }
+        state.remoteSessions[summary.id] = AthenalRemoteSessionRecord(
+            runnerID: summary.runnerID,
+            runnerName: summary.runnerName ?? summary.title,
+            sshTarget: sshTarget,
+            tmuxSession: tmuxSession,
+        )
+    }
+
+    /// Reattaches remote Sessions after a Host restart or a full Athenal quit.
+    /// Only Sessions still referenced by a Workspace are restored, using the
+    /// tmux session that survives on the remote host.
+    private func restoreRemoteSessions() async {
+        let referenced = Set(state.workspaces.flatMap(\.sessionIDs))
+        let ids = state.remoteSessions.keys.sorted()
+        for id in ids {
+            guard referenced.contains(id),
+                  sessions[id] == nil,
+                  let uuid = UUID(uuidString: id),
+                  let record = state.remoteSessions[id]
+            else { continue }
+            let target = record.sshTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !target.isEmpty else { continue }
+            do {
+                let summary = try await host.createSession(
+                    id: uuid,
+                    cwd: nil,
+                    shell: nil,
+                    arguments: nil,
+                    environment: nil,
+                    startupCommand: nil,
+                    profileID: nil,
+                    runnerID: record.runnerID,
+                    runnerName: record.runnerName,
+                    sshTarget: target,
+                    remoteAttachOnly: true,
+                    columns: 100,
+                    rows: 30,
+                )
+                sessions[summary.id] = summary
+                rememberRemoteSession(summary)
+            } catch {
+                // The record cannot be restored into this Host. Bootstrap will
+                // prune the unreachable Session and its record.
+            }
+        }
     }
 
     /// Re-attaches a disconnected remote Session to its existing tmux session.

@@ -328,14 +328,16 @@ public struct AthenalUIState: Codable, Sendable, Equatable {
     public var profiles: [AthenalProfile]
     public var settings: AthenalSettings
     public var runners: [AthenalRunner]
+    public var remoteSessions: [String: AthenalRemoteSessionRecord]
 
     public init(
-        version: Int = 4,
+        version: Int = 5,
         workspaces: [AthenalWorkspace] = [],
         selectedWorkspaceID: UUID? = nil,
         profiles: [AthenalProfile] = [],
         settings: AthenalSettings = AthenalSettings(),
         runners: [AthenalRunner] = [AthenalRunner.local()],
+        remoteSessions: [String: AthenalRemoteSessionRecord] = [:],
     ) {
         self.version = version
         self.workspaces = workspaces
@@ -343,10 +345,11 @@ public struct AthenalUIState: Codable, Sendable, Equatable {
         self.profiles = profiles
         self.settings = settings
         self.runners = runners
+        self.remoteSessions = remoteSessions
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, workspaces, selectedWorkspaceID, profiles, settings, runners
+        case version, workspaces, selectedWorkspaceID, profiles, settings, runners, remoteSessions
     }
 
     public init(from decoder: Decoder) throws {
@@ -357,6 +360,10 @@ public struct AthenalUIState: Codable, Sendable, Equatable {
         profiles = try container.decodeIfPresent([AthenalProfile].self, forKey: .profiles) ?? []
         settings = try container.decodeIfPresent(AthenalSettings.self, forKey: .settings) ?? AthenalSettings()
         runners = try container.decodeIfPresent([AthenalRunner].self, forKey: .runners) ?? [AthenalRunner.local()]
+        remoteSessions = try container.decodeIfPresent(
+            [String: AthenalRemoteSessionRecord].self,
+            forKey: .remoteSessions,
+        ) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -367,6 +374,7 @@ public struct AthenalUIState: Codable, Sendable, Equatable {
         try container.encode(profiles, forKey: .profiles)
         try container.encode(settings, forKey: .settings)
         try container.encode(runners, forKey: .runners)
+        try container.encode(remoteSessions, forKey: .remoteSessions)
     }
 }
 
@@ -387,8 +395,8 @@ public struct AthenalWorkspaceStore: Sendable {
         }
         let data = try Data(contentsOf: fileURL)
         var state = try JSONDecoder().decode(AthenalUIState.self, from: data)
-        if state.version < 4 {
-            state.version = 4
+        if state.version < 5 {
+            state.version = 5
         }
         return state
     }

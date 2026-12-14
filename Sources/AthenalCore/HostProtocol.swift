@@ -89,6 +89,7 @@ public struct HostRequest: Codable, Sendable {
     public var runnerName: String?
     public var sshTarget: String?
     public var remoteAttachOnly: Bool?
+    public var killRemoteSessions: Bool?
 
     public init(
         id: String? = nil,
@@ -109,6 +110,7 @@ public struct HostRequest: Codable, Sendable {
         runnerName: String? = nil,
         sshTarget: String? = nil,
         remoteAttachOnly: Bool? = nil,
+        killRemoteSessions: Bool? = nil,
     ) {
         self.id = id
         self.op = op
@@ -128,6 +130,7 @@ public struct HostRequest: Codable, Sendable {
         self.runnerName = runnerName
         self.sshTarget = sshTarget
         self.remoteAttachOnly = remoteAttachOnly
+        self.killRemoteSessions = killRemoteSessions
     }
 }
 
