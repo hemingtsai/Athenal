@@ -66,4 +66,44 @@ final class DaemonProtocolTests: XCTestCase {
         let fromSecondClient = try await secondClient.loadState()
         XCTAssertEqual(fromSecondClient.state, state)
     }
+
+    func testUnreadCountReachesTheDaemonMenuBarCallback() async throws {
+        final class Box: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value: Int?
+            func set(_ value: Int) {
+                lock.lock()
+                self.value = value
+                lock.unlock()
+            }
+            func get() -> Int? {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+        }
+
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let socket = directory.appendingPathComponent("daemon.sock")
+        let server = try DaemonServer(
+            socketPath: socket.path,
+            service: DaemonStateService(
+                store: AthenalWorkspaceStore(fileURL: directory.appendingPathComponent("state.json")),
+            ),
+        )
+        let box = Box()
+        server.onUnreadCountChange = { count in
+            box.set(count)
+        }
+        server.start()
+        defer { server.stop() }
+
+        let client = try DaemonClient(path: socket.path)
+        defer { client.close() }
+        try await client.setUnreadCount(3)
+        XCTAssertEqual(box.get(), 3)
+        try await client.setUnreadCount(0)
+        XCTAssertEqual(box.get(), 0)
+    }
 }

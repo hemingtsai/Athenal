@@ -65,6 +65,7 @@ public enum HostEventName {
     public static let output = "output"
     public static let exit = "exit"
     public static let ended = "ended"
+    public static let notify = "notify"
     public static let error = "error"
 }
 
@@ -176,6 +177,8 @@ public struct HostEvent: Codable, Sendable {
     public var exitCode: Int32?
     public var exitSignal: Int32?
     public var runtimeMilliseconds: UInt64?
+    public var notificationTitle: String?
+    public var notificationBody: String?
 
     public init(
         event: String,
@@ -190,6 +193,8 @@ public struct HostEvent: Codable, Sendable {
         exitCode: Int32? = nil,
         exitSignal: Int32? = nil,
         runtimeMilliseconds: UInt64? = nil,
+        notificationTitle: String? = nil,
+        notificationBody: String? = nil,
     ) {
         self.event = event
         self.id = id
@@ -203,6 +208,8 @@ public struct HostEvent: Codable, Sendable {
         self.exitCode = exitCode
         self.exitSignal = exitSignal
         self.runtimeMilliseconds = runtimeMilliseconds
+        self.notificationTitle = notificationTitle
+        self.notificationBody = notificationBody
     }
 }
 

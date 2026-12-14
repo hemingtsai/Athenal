@@ -245,6 +245,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             model.replaceSettings(settings)
             return model.settings.keybindings
         }
+        generalPage.onNotificationsChange = { [weak model] enabled in
+            guard let model else { return }
+            var settings = model.settings
+            settings.notificationsEnabled = enabled
+            model.replaceSettings(settings)
+        }
 
         navRows = Section.allCases.map { section in
             let row = SettingsNavRowView(title: section.title, isSelected: section == selectedSection)
@@ -285,6 +291,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func refreshPages() {
+        generalPage.setNotificationsEnabled(model.settings.notificationsEnabled)
         generalPage.refresh()
         profilesPage.reload(profiles: model.profiles)
         keybindingsPage.reload(settings: model.settings)

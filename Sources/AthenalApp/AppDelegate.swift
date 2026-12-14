@@ -9,7 +9,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.mainMenu = MainMenu.make(target: self)
+        NotificationCoordinator.shared.configure()
         startLocalSession()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        windowController?.applicationDidBecomeActive(notification)
     }
 
     func installMainMenu(settings: AthenalSettings) {

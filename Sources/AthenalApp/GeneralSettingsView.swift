@@ -13,6 +13,8 @@ final class GeneralSettingsView: FlippedView {
         color: AthenalColor.textSecondary,
     )
     private let launchAtLoginCheckbox = AthenalCheckbox(title: "Launch at Login", isOn: false)
+    private let notificationsCheckbox = AthenalCheckbox(title: "Notifications", isOn: false)
+    var onNotificationsChange: ((Bool) -> Void)?
     private let launchDescription = PassthroughLabel(
         text: "Start Athenal and its menu-bar Daemon automatically when you log in.",
         font: AthenalFont.serif(size: 12),
@@ -23,6 +25,12 @@ final class GeneralSettingsView: FlippedView {
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.muted,
     )
+    private let sectionHairline = HairlineView()
+    private let notificationsDescription = PassthroughLabel(
+        text: "Notify when a background command finishes or a terminal sends an alert.",
+        font: AthenalFont.serif(size: 12),
+        color: AthenalColor.textSecondary,
+    )
     private let openLoginItemsButton = athenalTextButton(
         title: "Open Login Items…",
         font: AthenalFont.serif(size: 12, weight: .medium),
@@ -30,24 +38,43 @@ final class GeneralSettingsView: FlippedView {
         target: nil,
         action: #selector(GeneralSettingsView.openLoginItems),
     )
+    private let notificationSettingsButton = athenalTextButton(
+        title: "System Notification Settings…",
+        font: AthenalFont.serif(size: 12, weight: .medium),
+        color: AthenalColor.text,
+        target: nil,
+        action: #selector(GeneralSettingsView.openNotificationSettings),
+    )
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         launchAtLoginCheckbox.onChange = { [weak self] enabled in
             self?.setLaunchAtLogin(enabled)
         }
+        notificationsCheckbox.onChange = { [weak self] enabled in
+            self?.onNotificationsChange?(enabled)
+        }
         openLoginItemsButton.target = self
+        notificationSettingsButton.target = self
         addSubview(titleLabel)
         addSubview(subtitleLabel)
         addSubview(launchAtLoginCheckbox)
         addSubview(launchDescription)
         addSubview(statusLabel)
         addSubview(openLoginItemsButton)
+        addSubview(sectionHairline)
+        addSubview(notificationsCheckbox)
+        addSubview(notificationsDescription)
+        addSubview(notificationSettingsButton)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func setNotificationsEnabled(_ enabled: Bool) {
+        notificationsCheckbox.isOn = enabled
     }
 
     func refresh() {
@@ -85,6 +112,10 @@ final class GeneralSettingsView: FlippedView {
         LoginItemManager.openLoginItemsSettings()
     }
 
+    @objc private func openNotificationSettings() {
+        NotificationCoordinator.shared.openSystemNotificationSettings()
+    }
+
     override func layout() {
         super.layout()
         titleLabel.frame = NSRect(x: 28, y: 28, width: bounds.width - 56, height: 30)
@@ -98,6 +129,16 @@ final class GeneralSettingsView: FlippedView {
             y: 188,
             width: max(80, buttonSize.width),
             height: max(22, buttonSize.height),
+        )
+        sectionHairline.frame = NSRect(x: 28, y: 228, width: bounds.width - 56, height: 1)
+        notificationsCheckbox.frame = NSRect(x: 28, y: 250, width: 360, height: 22)
+        notificationsDescription.frame = NSRect(x: 52, y: 280, width: bounds.width - 80, height: 16)
+        let notificationButtonSize = notificationSettingsButton.intrinsicContentSize
+        notificationSettingsButton.frame = NSRect(
+            x: 28,
+            y: 308,
+            width: max(120, notificationButtonSize.width),
+            height: max(22, notificationButtonSize.height),
         )
     }
 

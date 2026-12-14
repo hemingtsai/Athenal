@@ -8,6 +8,7 @@ public enum DaemonWire {
 public enum DaemonOperation {
     public static let loadState = "loadState"
     public static let saveState = "saveState"
+    public static let setUnreadCount = "setUnreadCount"
     public static let ping = "ping"
 }
 
@@ -15,11 +16,18 @@ public struct DaemonRequest: Codable, Sendable {
     public var id: String?
     public var op: String
     public var state: AthenalUIState?
+    public var unreadCount: Int?
 
-    public init(id: String? = nil, op: String, state: AthenalUIState? = nil) {
+    public init(
+        id: String? = nil,
+        op: String,
+        state: AthenalUIState? = nil,
+        unreadCount: Int? = nil,
+    ) {
         self.id = id
         self.op = op
         self.state = state
+        self.unreadCount = unreadCount
     }
 }
 

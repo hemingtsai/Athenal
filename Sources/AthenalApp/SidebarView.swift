@@ -5,6 +5,7 @@ struct SidebarSessionItem {
     let id: String
     let title: String
     let isRunning: Bool
+    var hasUnread: Bool = false
 }
 
 struct SidebarWorkspaceItem {
@@ -187,12 +188,14 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
 final class SidebarSessionRowView: SidebarBaseRowView {
     let sessionID: String
     private let isRunning: Bool
+    private let hasUnread: Bool
     private let titleLabel: PassthroughLabel
     private let runnerLabel: PassthroughLabel
 
-    init(sessionID: String, title: String, isRunning: Bool, isSelected: Bool) {
+    init(sessionID: String, title: String, isRunning: Bool, hasUnread: Bool = false, isSelected: Bool) {
         self.sessionID = sessionID
         self.isRunning = isRunning
+        self.hasUnread = hasUnread
         titleLabel = PassthroughLabel(
             text: title,
             font: AthenalFont.serif(size: 13),
@@ -210,7 +213,9 @@ final class SidebarSessionRowView: SidebarBaseRowView {
         addSubview(runnerLabel)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("Session \(title), \(isRunning ? "running" : "exited")")
+        setAccessibilityLabel(
+            "Session \(title), \(isRunning ? "running" : "exited")\(hasUnread ? ", unread" : "")",
+        )
     }
 
     @available(*, unavailable)
@@ -246,6 +251,11 @@ final class SidebarSessionRowView: SidebarBaseRowView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if hasUnread {
+            let unreadDot = NSRect(x: 21, y: (bounds.height - 5) / 2, width: 5, height: 5)
+            AthenalColor.text.setFill()
+            NSBezierPath(ovalIn: unreadDot).fill()
+        }
         let dot = NSRect(x: 32, y: (bounds.height - 6) / 2, width: 6, height: 6)
         (isRunning ? AthenalColor.ok : AthenalColor.muted).setFill()
         NSBezierPath(ovalIn: dot).fill()
@@ -354,6 +364,7 @@ final class SidebarView: NSView {
                     sessionID: session.id,
                     title: session.title,
                     isRunning: session.isRunning,
+                    hasUnread: session.hasUnread,
                     isSelected: workspaceSelected && activeSessionID == session.id,
                 )
                 sessionRow.onSelect = { [weak self] in self?.onSelectSession?(session.id) }

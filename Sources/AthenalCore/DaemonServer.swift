@@ -11,6 +11,7 @@ public final class DaemonServer: @unchecked Sendable {
     private let acceptQueue = DispatchQueue(label: "app.athenal.daemon.accept", qos: .userInitiated)
     private let lock = NSLock()
     private var stopped = false
+    public var onUnreadCountChange: (@Sendable (Int) -> Void)?
 
     public init(
         socketPath: String = HostPaths.daemonSocketURL.path,
@@ -126,6 +127,9 @@ public final class DaemonServer: @unchecked Sendable {
             } catch {
                 return DaemonReply(id: request.id, ok: false, error: error.localizedDescription)
             }
+        case DaemonOperation.setUnreadCount:
+            onUnreadCountChange?(max(0, request.unreadCount ?? 0))
+            return DaemonReply(id: request.id, ok: true)
         default:
             return DaemonReply(id: request.id, ok: false, error: "Unknown daemon operation: \(request.op)")
         }

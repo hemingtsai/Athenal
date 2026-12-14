@@ -55,6 +55,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         model.onChange = { [weak self] in self?.modelDidChange() }
         model.onError = { [weak self] message in self?.presentError(message) }
+        configureNotifications()
         modelDidChange()
         applyKeybindingsIfNeeded(force: true)
     }
@@ -323,6 +324,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                     id: id,
                     title: summary.title,
                     isRunning: summary.isRunning,
+                    hasUnread: model.unreadSessionIDs.contains(id),
                 )
             }
             return SidebarWorkspaceItem(
@@ -369,6 +371,37 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard force || current != appliedKeybindings else { return }
         appliedKeybindings = current
         (NSApp.delegate as? AppDelegate)?.installMainMenu(settings: model.settings)
+    }
+
+    private func configureNotifications() {
+        model.onNotification = { sessionID, title, subtitle, body in
+            NotificationCoordinator.shared.deliver(
+                sessionID: sessionID,
+                title: title,
+                subtitle: subtitle,
+                body: body,
+            )
+        }
+        model.onRequestNotificationAuthorization = {
+            NotificationCoordinator.shared.requestAuthorizationIfNeeded()
+        }
+        model.isSessionFocused = { [weak self] sessionID in
+            guard let self, self.window?.isKeyWindow == true else { return false }
+            return self.model.activeSessionID == sessionID
+        }
+        NotificationCoordinator.shared.onSelectSession = { [weak self] sessionID in
+            guard let self else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            self.window?.makeKeyAndOrderFront(nil)
+            self.model.openSession(sessionID)
+        }
+        if model.settings.notificationsEnabled {
+            NotificationCoordinator.shared.requestAuthorizationIfNeeded()
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model.clearUnreadForVisibleSessions()
     }
 
     private func installMouseMonitor() {

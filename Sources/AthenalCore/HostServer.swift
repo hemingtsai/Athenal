@@ -25,6 +25,7 @@ private final class HostSession: @unchecked Sendable {
     var journalTruncated = false
     var subscriptions: [String: HostSubscription] = [:]
     let writeQueue: DispatchQueue
+    let notificationScanner = TerminalNotificationScanner()
 
     init(
         id: String,
@@ -223,7 +224,7 @@ public final class HostServer: @unchecked Sendable {
         }
 
         let shell = request.shell?.isEmpty == false ? request.shell! : PTYProcess.defaultShell()
-        let arguments = request.args ?? ["-l"]
+        var arguments = request.args ?? ["-l"]
         let cols = max(1, min(request.cols ?? 80, 1000))
         let rows = max(1, min(request.rows ?? 24, 1000))
 
@@ -239,6 +240,13 @@ public final class HostServer: @unchecked Sendable {
         if let overrides = request.environment {
             environment.merge(overrides) { _, override in override }
         }
+        let integrated = Self.integratedShellLaunch(
+            shell: shell,
+            arguments: arguments,
+            environment: environment,
+        )
+        arguments = integrated.arguments
+        environment = integrated.environment
         let pty: PTYProcess
         do {
             pty = try PTYProcess.spawn(
@@ -476,6 +484,145 @@ public final class HostServer: @unchecked Sendable {
         ))
     }
 
+    /// Injects the shell integration scripts bundled with GhosttyTerminal. The
+    /// shell's own environment contract restores the user's ZDOTDIR and startup
+    /// files, so this does not replace the user's shell configuration.
+    private static func integratedShellLaunch(
+        shell: String,
+        arguments: [String],
+        environment: [String: String],
+    ) -> (arguments: [String], environment: [String: String]) {
+        let name = (shell as NSString).lastPathComponent
+        guard name == "zsh" || name == "bash",
+              let resources = shellIntegrationResources()
+        else { return (arguments, environment) }
+
+        if name == "zsh" {
+            let directory = resources.appendingPathComponent("shell-integration/zsh").path
+            guard FileManager.default.fileExists(atPath: directory) else {
+                return (arguments, environment)
+            }
+            var env = environment
+            if let userZDotDir = env["ZDOTDIR"], !userZDotDir.isEmpty {
+                env["GHOSTTY_ZSH_ZDOTDIR"] = userZDotDir
+            } else {
+                env.removeValue(forKey: "GHOSTTY_ZSH_ZDOTDIR")
+            }
+            env["ZDOTDIR"] = directory
+            return (arguments, env)
+        }
+
+        let script = resources.appendingPathComponent("shell-integration/bash/ghostty.bash").path
+        guard FileManager.default.fileExists(atPath: script),
+              !arguments.contains("-c"),
+              // macOS's /bin/bash 3.2 ignores ENV in POSIX mode. Adding
+              // --posix without the bootstrap would silently change the
+              // user's shell semantics, so only inject into bash 4+.
+              (bashMajorVersion(at: shell) ?? 0) >= 4
+        else { return (arguments, environment) }
+
+        var remaining: [String] = []
+        var norc = false
+        var noprofile = false
+        var rcfile: String?
+        var index = 0
+        while index < arguments.count {
+            let argument = arguments[index]
+            switch argument {
+            case "--norc":
+                norc = true
+            case "--noprofile":
+                noprofile = true
+            case "--rcfile", "--init-file":
+                if index + 1 < arguments.count {
+                    rcfile = arguments[index + 1]
+                    index += 1
+                }
+            default:
+                if argument.hasPrefix("--rcfile=") {
+                    rcfile = String(argument.dropFirst("--rcfile=".count))
+                } else if argument.hasPrefix("--init-file=") {
+                    rcfile = String(argument.dropFirst("--init-file=".count))
+                } else {
+                    remaining.append(argument)
+                }
+            }
+            index += 1
+        }
+
+        if !remaining.contains("--posix") {
+            remaining.insert("--posix", at: 0)
+        }
+        var env = environment
+        if let previousENV = env["ENV"], !previousENV.isEmpty {
+            env["GHOSTTY_BASH_ENV"] = previousENV
+        } else {
+            env.removeValue(forKey: "GHOSTTY_BASH_ENV")
+        }
+        env["ENV"] = script
+        var inject = "1"
+        if norc { inject += " --norc" }
+        if noprofile { inject += " --noprofile" }
+        env["GHOSTTY_BASH_INJECT"] = inject
+        if let rcfile, !rcfile.isEmpty {
+            env["GHOSTTY_BASH_RCFILE"] = rcfile
+        } else {
+            env.removeValue(forKey: "GHOSTTY_BASH_RCFILE")
+        }
+        if env["HISTFILE"] == nil, let home = env["HOME"], !home.isEmpty {
+            env["HISTFILE"] = home + "/.bash_history"
+            env["GHOSTTY_BASH_UNEXPORT_HISTFILE"] = "1"
+        }
+        return (remaining, env)
+    }
+
+    private static func bashMajorVersion(at path: String) -> Int? {
+        guard FileManager.default.isExecutableFile(atPath: path) else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = ["--version"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        process.waitUntilExit()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(data: data, encoding: .utf8) else { return nil }
+        for line in output.split(separator: "\n") {
+            guard let marker = line.range(of: "version ") else { continue }
+            let remainder = line[marker.upperBound...]
+            let digits = remainder.prefix(while: { $0.isNumber })
+            if let major = Int(digits) {
+                return major
+            }
+        }
+        return nil
+    }
+
+    private static func shellIntegrationResources() -> URL? {
+        let fileManager = FileManager.default
+        let candidates: [URL?] = [Bundle.main.resourceURL, Bundle.main.bundleURL]
+        for candidate in candidates {
+            guard let root = candidate,
+                  let names = try? fileManager.contentsOfDirectory(atPath: root.path),
+                  let bundleName = names.sorted().first(where: { $0.hasSuffix("_GhosttyTerminal.bundle") })
+            else { continue }
+            let resources = root
+                .appendingPathComponent(bundleName, isDirectory: true)
+                .appendingPathComponent("Contents", isDirectory: true)
+                .appendingPathComponent("Resources", isDirectory: true)
+                .appendingPathComponent("Ghostty", isDirectory: true)
+            if fileManager.fileExists(atPath: resources.path) {
+                return resources
+            }
+        }
+        return nil
+    }
+
     private func makeSummary(_ session: HostSession) -> HostSessionSummary {
         HostSessionSummary(
             id: session.id,
@@ -508,6 +655,7 @@ public final class HostServer: @unchecked Sendable {
 
             if count > 0 {
                 let data = Data(buffer[0 ..< count])
+                let notifications = session.notificationScanner.consume(data)
                 lock.lock()
                 guard sessions[session.id] === session else {
                     lock.unlock()
@@ -520,11 +668,23 @@ public final class HostServer: @unchecked Sendable {
                     session.journalTruncated = true
                 }
                 let subscriptions = Array(session.subscriptions.values)
+                let audience = Array(connections.values)
                 lock.unlock()
 
                 let event = HostEvent(event: HostEventName.output, session: session.id, data: data)
                 for subscription in subscriptions {
                     subscription.connection.send(event)
+                }
+                for notification in notifications {
+                    let notificationEvent = HostEvent(
+                        event: HostEventName.notify,
+                        session: session.id,
+                        notificationTitle: notification.title,
+                        notificationBody: notification.body,
+                    )
+                    for connection in audience {
+                        connection.send(notificationEvent)
+                    }
                 }
             } else if count == 0 {
                 break

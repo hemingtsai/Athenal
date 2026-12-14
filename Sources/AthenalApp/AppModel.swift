@@ -1,3 +1,4 @@
+import AppKit
 import AthenalCore
 import Foundation
 
@@ -12,6 +13,10 @@ final class AppModel {
     private(set) var sessions: [String: HostSessionSummary] = [:]
     var onChange: (() -> Void)?
     var onError: ((String) -> Void)?
+    var onNotification: ((_ sessionID: String, _ sessionTitle: String, _ subtitle: String?, _ body: String) -> Void)?
+    var onRequestNotificationAuthorization: (() -> Void)?
+    var isSessionFocused: ((String) -> Bool)?
+    private(set) var unreadSessionIDs: Set<String> = []
     private var isSaving = false
     private var needsSave = false
 
@@ -33,6 +38,7 @@ final class AppModel {
         }
         try await model.bootstrap(hadSavedState: loaded.hadState)
         model.installHostObservers()
+        model.publishUnreadCount()
         return model
     }
 
@@ -170,6 +176,7 @@ final class AppModel {
 
     private func cleanWorkspaces() {
         let liveIDs = Set(sessions.keys)
+        unreadSessionIDs.formIntersection(liveIDs)
         for index in state.workspaces.indices {
             var workspace = state.workspaces[index]
             workspace.sessionIDs = workspace.sessionIDs.filter { liveIDs.contains($0) }
@@ -207,6 +214,8 @@ final class AppModel {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let message = error?.localizedDescription ?? "The Session Host stopped accepting commands."
+                self.unreadSessionIDs.removeAll()
+                self.publishUnreadCount()
                 self.onError?("Session Host disconnected: \(message)")
             }
         }
@@ -225,9 +234,13 @@ final class AppModel {
         case HostEventName.ended:
             if let id = event.session {
                 sessions.removeValue(forKey: id)
+                unreadSessionIDs.remove(id)
                 cleanWorkspaces()
+                publishUnreadCount()
                 notify()
             }
+        case HostEventName.notify:
+            handleNotificationEvent(event)
         case HostEventName.error:
             if let message = event.error {
                 onError?(message)
@@ -237,13 +250,44 @@ final class AppModel {
         }
     }
 
+    private func handleNotificationEvent(_ event: HostEvent) {
+        guard let sessionID = event.session,
+              let body = event.notificationBody?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !body.isEmpty,
+              let summary = sessions[sessionID],
+              state.settings.notificationsEnabled
+        else { return }
+
+        // If the user is already looking at that exact session in the active
+        // application, the notification would be noise. Everything else is
+        // surfaced and recorded as unread until the session is viewed.
+        let isFocused = isSessionFocused?(sessionID) ?? (NSApp.isActive && activeSessionID == sessionID)
+        guard !isFocused else { return }
+
+        unreadSessionIDs.insert(sessionID)
+        let customTitle = event.notificationTitle?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        onNotification?(
+            sessionID,
+            summary.title,
+            customTitle?.isEmpty == false ? customTitle : nil,
+            body,
+        )
+        publishUnreadCount()
+        notify()
+    }
+
     // MARK: - Workspace actions
 
     func selectWorkspace(_ id: UUID) {
         guard state.workspaces.contains(where: { $0.id == id }) else { return }
         state.selectedWorkspaceID = id
+        let cleared = clearUnreadForSelectedTab()
         persist()
         notify()
+        if cleared {
+            publishUnreadCount()
+        }
     }
 
     func toggleWorkspaceExpanded(_ id: UUID) {
@@ -280,7 +324,14 @@ final class AppModel {
     }
 
     func replaceSettings(_ settings: AthenalSettings) {
+        let previouslyEnabled = state.settings.notificationsEnabled
         state.settings = settings
+        if !settings.notificationsEnabled {
+            unreadSessionIDs.removeAll()
+            publishUnreadCount()
+        } else if !previouslyEnabled {
+            onRequestNotificationAuthorization?()
+        }
         persist()
         notify()
     }
@@ -378,8 +429,12 @@ final class AppModel {
         }
         state.workspaces[workspaceIndex] = workspace
         state.selectedWorkspaceID = workspace.id
+        let cleared = clearUnreadForSelectedTab()
         persist()
         notify()
+        if cleared {
+            publishUnreadCount()
+        }
     }
 
     func selectTab(_ tabID: UUID) {
@@ -394,8 +449,12 @@ final class AppModel {
             workspace.tabs[tabIndex].selectedPaneID = firstPane.id
         }
         state.workspaces[workspaceIndex] = workspace
+        let cleared = clearUnreadForSelectedTab()
         persist()
         notify()
+        if cleared {
+            publishUnreadCount()
+        }
     }
 
     func closeTab(_ tabID: UUID) {
@@ -453,10 +512,20 @@ final class AppModel {
               let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == selectedTab?.id }),
               state.workspaces[workspaceIndex].tabs[tabIndex].panes.contains(where: { $0.id == paneID })
         else { return }
-        if state.workspaces[workspaceIndex].tabs[tabIndex].selectedPaneID == paneID { return }
-        state.workspaces[workspaceIndex].tabs[tabIndex].selectedPaneID = paneID
-        persist()
-        notify()
+        let alreadyFocused = state.workspaces[workspaceIndex].tabs[tabIndex].selectedPaneID == paneID
+        if !alreadyFocused {
+            state.workspaces[workspaceIndex].tabs[tabIndex].selectedPaneID = paneID
+        }
+        let cleared = clearUnreadForSelectedTab()
+        if !alreadyFocused {
+            persist()
+        }
+        if !alreadyFocused || cleared {
+            notify()
+        }
+        if cleared {
+            publishUnreadCount()
+        }
     }
 
     func updateSplitRatio(splitID: UUID, ratio: Double) {
@@ -521,6 +590,38 @@ final class AppModel {
         sessions[sessionID] = summary
         host.setCwd(sessionID: sessionID, cwd: cwd)
         notify()
+    }
+
+    /// Records that the user is looking at the selected tab's views. Used both
+    /// when navigating and when the application becomes active.
+    func clearUnreadForVisibleSessions() {
+        let cleared = clearUnreadForSelectedTab()
+        guard cleared else { return }
+        publishUnreadCount()
+        notify()
+    }
+
+    @discardableResult
+    private func clearUnreadForSelectedTab() -> Bool {
+        guard let tab = selectedTab else { return false }
+        return removeUnread(tab.panes.map(\.sessionID))
+    }
+
+    @discardableResult
+    private func removeUnread(_ sessionIDs: [String]) -> Bool {
+        var changed = false
+        for sessionID in sessionIDs where unreadSessionIDs.remove(sessionID) != nil {
+            changed = true
+        }
+        return changed
+    }
+
+    private func publishUnreadCount() {
+        let count = unreadSessionIDs.count
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            try? await self.daemon.setUnreadCount(count)
+        }
     }
 
     // MARK: - Persistence

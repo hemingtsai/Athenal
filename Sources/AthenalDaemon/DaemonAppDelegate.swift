@@ -7,6 +7,8 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
     private var server: DaemonServer?
     private var statusItem: NSStatusItem?
     private var singletonLockFD: Int32 = -1
+    private var unreadCount = 0
+    private var hasStatusImage = false
 
     func applicationDidFinishLaunching(_: Notification) {
         guard acquireSingletonLock() else {
@@ -19,6 +21,11 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             try HostPaths.ensureRuntimeDirectory()
             let server = try DaemonServer()
             self.server = server
+            server.onUnreadCountChange = { [weak self] count in
+                Task { @MainActor in
+                    self?.updateUnreadCount(count)
+                }
+            }
             server.start()
         } catch {
             presentFatal("Athenal's background service could not start.", error.localizedDescription)
@@ -55,6 +62,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             if let image = NSImage(systemSymbolName: "terminal", accessibilityDescription: "Athenal") {
                 image.isTemplate = true
                 button.image = image
+                hasStatusImage = true
             } else {
                 button.title = "A"
             }
@@ -80,6 +88,26 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(quit)
         item.menu = menu
         statusItem = item
+        updateUnreadCount(0)
+    }
+
+    private func updateUnreadCount(_ count: Int) {
+        unreadCount = max(0, count)
+        guard let item = statusItem, let button = item.button else { return }
+        if unreadCount > 0 {
+            button.imagePosition = .imageLeading
+            button.title = "\(unreadCount)"
+            button.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            item.length = NSStatusItem.variableLength
+            button.toolTip = "Athenal — \(unreadCount) unread"
+            button.setAccessibilityLabel("Athenal background service, \(unreadCount) unread")
+        } else {
+            button.imagePosition = .imageOnly
+            button.title = hasStatusImage ? "" : "A"
+            item.length = NSStatusItem.squareLength
+            button.toolTip = "Athenal"
+            button.setAccessibilityLabel("Athenal background service")
+        }
     }
 
     private var mainApplicationURL: URL? {

@@ -63,9 +63,11 @@ Session Host (one process per logged-in user)
   resynchronised rather than blocking the PTY.
 - On process exit the Host captures a final snapshot, marks the Session exited,
   and releases runtime resources. Views become read-only.
-- Shell integration follows Ghostty's OSC 133 / OSC 7 protocols. Local sessions
-  inject supported shell integration automatically. Remote sessions depend on
-  what the remote shell already emits.
+- Shell integration follows Ghostty's OSC 133 / OSC 7 protocols. Local zsh and
+  bash 4+ sessions receive the Ghostty integration automatically. macOS's
+  `/bin/bash` 3.2 ignores the `ENV` injection contract; it can source the
+  bundled `ghostty.bash` from its own startup file instead. Remote sessions
+  depend on what the remote shell already emits.
 
 ## Persistence and retention
 
@@ -101,7 +103,13 @@ The current development tree implements:
   keybinding editor with live shortcut recording, conflict detection, unbinding
   and restore-defaults;
 - New Session with Profile, Command Palette, and Quick Open, all driven from the
-  persisted keymap so menu shortcuts and palette displays stay in sync.
+  persisted keymap so menu shortcuts and palette displays stay in sync;
+- desktop notifications from OSC 9, OSC 777 and long-running command completion
+  (OSC 133), with local zsh and bash 4+ shell integration injected from the
+  bundled Ghostty scripts, in-app unread markers, a Daemon menu-bar unread count, and
+  UserNotifications delivery that opens the originating Session when clicked.
+  Notifications can be turned off in Settings and the system permission pane is
+  linked from there.
 
 The focused pane is the only one allowed to send input, terminal responses, or
 PTY resize requests; other mirrored panes render the stream read-only. Today
@@ -110,9 +118,9 @@ snapshot protocol remains the next step for exact mirror resynchronisation and
 long-session retention.
 
 Still ahead before 1.0: snapshots/retention (the Host currently keeps a bounded
-in-memory VT replay journal), fresh-snapshot mirror resynchronisation,
-notifications with shell integration, multiple windows, SSH/tmux runners,
-Sparkle updates, and the signed release pipeline.
+in-memory VT replay journal), fresh-snapshot mirror resynchronisation, multiple
+windows, SSH/tmux runners, Sparkle updates, localisation, bundled fonts and app
+icon, and the signed release pipeline.
 
 ## Repository and release
 

@@ -69,9 +69,17 @@ public final class DaemonClient: @unchecked Sendable {
         _ = try await request(op: DaemonOperation.saveState, state: state)
     }
 
-    private func request(op: String, state: AthenalUIState?) async throws -> DaemonReply {
+    public func setUnreadCount(_ count: Int) async throws {
+        _ = try await request(op: DaemonOperation.setUnreadCount, state: nil, unreadCount: max(0, count))
+    }
+
+    private func request(
+        op: String,
+        state: AthenalUIState?,
+        unreadCount: Int? = nil,
+    ) async throws -> DaemonReply {
         let id = UUID().uuidString
-        let message = DaemonRequest(id: id, op: op, state: state)
+        let message = DaemonRequest(id: id, op: op, state: state, unreadCount: unreadCount)
         let frame = try HostWire.encode(message)
         let timeout = requestTimeout
 
