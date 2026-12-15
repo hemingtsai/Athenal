@@ -29,9 +29,11 @@ for bundle in "$BIN_PATH"/*_GhosttyTerminal.bundle; do
   cp -R "$bundle" "$APP/Contents/Resources/"
 done
 
-# A local, ad-hoc signature is enough for development and lets macOS treat the
-# assembled bundles as real applications. Release signing is performed by the
-# dedicated release workflow with the available signing identity.
+cp -R "$ROOT/Support/Fonts" "$APP/Contents/Resources/Fonts"
+cp "$ROOT/Support/Athenal.icns" "$APP/Contents/Resources/Athenal.icns"
+
+# All builds, including release packages, use an ad-hoc signature. macOS will
+# still require the user to allow the downloaded app on first launch.
 codesign --force --deep --sign - "$HELPER" >/dev/null
 codesign --force --deep --sign - "$APP" >/dev/null
 

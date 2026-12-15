@@ -1,4 +1,6 @@
 import AppKit
+import CoreText
+import GhosttyTerminal
 
 enum AthenalColor {
     static let background = dynamic(light: "#FFFFFF", dark: "#111111")
@@ -35,8 +37,76 @@ extension NSColor {
     }
 }
 
+/// Athenal's terminal palette. It follows the system appearance like the rest
+/// of the window chrome while keeping ANSI colors muted and readable.
+enum AthenalTerminalTheme {
+    static let theme = TerminalTheme(light: light, dark: dark)
+
+    private static let light = TerminalConfiguration { builder in
+        builder.withBackground("#FFFFFF")
+        builder.withForeground("#1A1A1A")
+        builder.withCursorColor("#111111")
+        builder.withCursorText("#FFFFFF")
+        builder.withSelectionBackground("#D6D6D6")
+        builder.withSelectionForeground("#000000")
+        builder.withBoldColor("#000000")
+        let palette = [
+            "#1E1E1E", "#A44747", "#4E7A4B", "#8A6A1F",
+            "#3F618C", "#7A4F86", "#2E7A78", "#7A7A7A",
+            "#8A8A8A", "#C25A5A", "#5E8E59", "#A5822C",
+            "#537AA8", "#9562A2", "#479896", "#DEDEDE",
+        ]
+        for (index, color) in palette.enumerated() {
+            builder.withPalette(index, color: color)
+        }
+    }
+
+    private static let dark = TerminalConfiguration { builder in
+        builder.withBackground("#111111")
+        builder.withForeground("#E2E2E2")
+        builder.withCursorColor("#E2E2E2")
+        builder.withCursorText("#111111")
+        builder.withSelectionBackground("#3A3A3A")
+        builder.withSelectionForeground("#FFFFFF")
+        builder.withBoldColor("#FFFFFF")
+        let palette = [
+            "#2A2A2A", "#B85C5C", "#7E9A6E", "#C2A15A",
+            "#6E8CB8", "#9B7BB3", "#5F9C9A", "#C9C9C9",
+            "#6A6A6A", "#D67878", "#99B88A", "#D9BC7A",
+            "#8FAAD1", "#B896CC", "#7BB8B6", "#F5F5F5",
+        ]
+        for (index, color) in palette.enumerated() {
+            builder.withPalette(index, color: color)
+        }
+    }
+}
+
 enum AthenalFont {
+    private static let fontsRegistered: Void = {
+        var urls: [URL] = []
+        if let ttf = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") {
+            urls.append(contentsOf: ttf)
+        }
+        if urls.isEmpty, let folder = Bundle.main.resourceURL?.appendingPathComponent("Fonts") {
+            urls = (try? FileManager.default.contentsOfDirectory(
+                at: folder,
+                includingPropertiesForKeys: nil,
+            ))?.filter { $0.pathExtension == "ttf" } ?? []
+        }
+        for url in urls {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }()
+
+    static func registerBundledFonts() {
+        _ = fontsRegistered
+    }
+
     static func serif(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        _ = fontsRegistered
+        if let font = NSFont(name: serifFaceName(for: weight), size: size) {
+            return font
+        }
         let base = NSFont.systemFont(ofSize: size, weight: weight)
         guard let descriptor = base.fontDescriptor.withDesign(.serif),
               let font = NSFont(descriptor: descriptor, size: size)
@@ -47,7 +117,33 @@ enum AthenalFont {
     }
 
     static func mono(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
-        NSFont.monospacedSystemFont(ofSize: size, weight: weight)
+        _ = fontsRegistered
+        if let font = NSFont(name: monoFaceName(for: weight), size: size) {
+            return font
+        }
+        return NSFont.monospacedSystemFont(ofSize: size, weight: weight)
+    }
+
+    private static func serifFaceName(for weight: NSFont.Weight) -> String {
+        switch weight.rawValue {
+        case ..<(-0.55): "NotoSerifSC-ExtraLight"
+        case ..<(-0.15): "NotoSerifSC-Light"
+        case ..<0.15: "NotoSerifSC-Regular"
+        case ..<0.28: "NotoSerifSC-Medium"
+        case ..<0.38: "NotoSerifSC-SemiBold"
+        case ..<0.5: "NotoSerifSC-Bold"
+        case ..<0.6: "NotoSerifSC-ExtraBold"
+        default: "NotoSerifSC-Black"
+        }
+    }
+
+    private static func monoFaceName(for weight: NSFont.Weight) -> String {
+        switch weight.rawValue {
+        case ..<0.15: "IBMPlexMono-Regular"
+        case ..<0.28: "IBMPlexMono-Medium"
+        case ..<0.38: "IBMPlexMono-SemiBold"
+        default: "IBMPlexMono-Bold"
+        }
     }
 }
 

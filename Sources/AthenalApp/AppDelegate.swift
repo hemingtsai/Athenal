@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var daemonClient: DaemonClient?
 
     func applicationDidFinishLaunching(_: Notification) {
+        AthenalFont.registerBundledFonts()
         NSApp.mainMenu = MainMenu.make(target: self)
         NotificationCoordinator.shared.configure()
         startLocalSession()

@@ -5,7 +5,7 @@ A native macOS terminal for local and remote sessions, built on
 
 Athenal organises terminal processes as **Workspaces** and **Sessions**. A
 Workspace is a local, named grouping; a Session pins its Runner at creation and
-can be shown in more than one split or window. Closing a view does not end the
+can be shown in more than one split. Closing a view does not end the
 process. Remote sessions are plain SSH + tmux sessions, so no Athenal agent is
 installed on the remote host.
 
@@ -19,7 +19,7 @@ implemented, tested, documented, and passes the release gates.
 - Toolchain: Xcode 27 / Swift 6.4
 - Terminal core and renderer: libghostty (GhosttyKit)
 - Remote: system `ssh` + `tmux`
-- Release: signed DMG and Sparkle updates (notarisation and Homebrew are out of scope)
+- Release: ad-hoc-signed DMG (notarisation, Homebrew and automated updates are out of scope)
 
 ## Design and architecture
 
@@ -65,8 +65,10 @@ remote Sessions. Detached remote Sessions are restored after a Host restart or
 a full quit; ended local Sessions keep a final-screen snapshot with configurable
 retention. The tray Quit flow asks separately whether remote tmux sessions
 should be kept or ended, and remote splits inherit the focused remote working
-directory. Workspace state is owned by the Daemon. The remaining 1.0 work is
-tracked in the milestones of this repository.
+directory. Noto Serif SC and IBM Plex Mono are bundled for the interface,
+identifiers and terminal, with a custom icon and terminal palette. Workspace
+state is owned by the Daemon. The remaining 1.0 work is tracked in the
+milestones of this repository.
 
 ## License
 

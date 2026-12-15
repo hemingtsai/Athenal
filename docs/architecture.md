@@ -9,12 +9,11 @@ working architecture, not a wish list.
   placeholder primary flows.
 - Workspaces are local named groups and are never synchronised. Sessions belong
   to one Workspace, pin their Runner at creation, and do not migrate.
-- Closing a view, tab, or window never ends a Session. `End Session` is an
-  explicit destructive action. A Session that exits naturally remains readable
-  with its final screen until retention cleanup.
-- Each window shows one Workspace. A Workspace may be open in several windows,
-  each with independent tab and split layouts over a shared Session tree. One
-  Session may be mirrored into several views.
+- Closing a view or tab never ends a Session. `End Session` is an explicit
+  destructive action. A Session that exits naturally remains readable with its
+  final screen until retention cleanup.
+- Athenal is single-window. The window shows one Workspace with independent
+  tab and split layouts. One Session may be mirrored into several views.
 - The UI design language is Zroutery's Industrial Desktop: neutral monochrome,
   hairlines, square corners, no cards, no navigation icons, Noto Serif SC for
   interface copy and IBM Plex Mono for identifiers and terminal content.
@@ -124,6 +123,8 @@ The current development tree implements:
   with metadata, a 4 MiB per-session payload, 7-day/256 MiB defaults,
   configurable lifetime and total limits in Settings, and restoration after a
   Host restart or full quit;
+- bundled Noto Serif SC and IBM Plex Mono typefaces, a custom Athenal app icon,
+  and a light/dark terminal palette that follows the system appearance;
 - local and remote Runners managed in Settings, with a Runner chooser for new
   Sessions. Remote Sessions use `/usr/bin/ssh -tt` and one dedicated tmux
   session per pane on the `athenal` tmux socket, with the tmux status line
@@ -149,16 +150,17 @@ Host's bounded replay journal and ended local Sessions persist a final-screen
 snapshot. A binary terminal snapshot format for exact mirror resynchronisation
 and long-session retention remains ahead.
 
-Still ahead before 1.0: a Host-side terminal snapshot format and per-view
-backpressure for exact mirror resynchronisation, periodic snapshots for crash
-recovery of running local Sessions, multiple windows, Sparkle updates,
-localisation, bundled fonts and app icon, and the signed release pipeline.
+Still ahead before 1.0: localisation, CI, an ad-hoc-signed DMG release package,
+accessibility review, performance checks, and final installation/cleanup. A
+Host-side terminal snapshot format with
+per-view backpressure for exact mirror resynchronisation and periodic snapshots
+for crash recovery remain post-1.0 refinements.
 
 ## Repository and release
 
 - Public repository: `hemingtsai/Athenal`. All commits use
   `hemingtsai <hemingtsai@hotmail.com>`.
 - License: MIT OR Apache-2.0. Third-party notices are kept separately.
-- Release gating: tests, accessibility/localisation checks, performance budgets,
-  code signature, Sparkle-signed appcast, and DMG must all pass. Apple
-  notarisation and a Homebrew Cask are explicitly out of scope.
+- Release gating: tests, accessibility/localisation checks, performance checks,
+  an ad-hoc signature, and a DMG must all pass. Apple notarisation, a Homebrew
+  Cask, multi-window, and automated updates are explicitly out of scope.

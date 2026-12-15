@@ -45,10 +45,12 @@ final class TerminalPaneController: NSViewController,
     // same chords inside the terminal surface, so start from an empty binding
     // table and add back only the terminal-local actions Athenal still wants
     // Ghostty to perform.
-    private let controller = TerminalController { builder in
+    private let controller = TerminalController(theme: AthenalTerminalTheme.theme) { builder in
         builder.withBackgroundOpacity(1)
         builder.withWindowPaddingX(12)
         builder.withWindowPaddingY(10)
+        builder.withFontFamily("IBM Plex Mono")
+        builder.withFontSize(14)
         builder.withCustom("keybind", "clear")
         // Athenal presents exited Sessions itself (status bar, sidebar,
         // Reconnect, final screen). Ghostty's built-in "command failed to

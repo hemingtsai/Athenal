@@ -29,16 +29,23 @@ and libghostty-spm license texts and a source manifest under
 - License: MIT
 - Copyright: its respective authors
 
-## Fonts
+## Noto Serif SC
 
-The bundled interface font Noto Serif SC and terminal font IBM Plex Mono are
-licensed under the SIL Open Font License 1.1. Their license files and copyright
-notices are added when the font resources are incorporated.
+- Project: Noto Serif SC (Noto CJK), distributed via Google Fonts
+- License: SIL Open Font License 1.1
+- Copyright: 2012 Google Inc. All Rights Reserved.
+- Files: `Support/Fonts/NotoSerifSC.ttf`, `Support/Fonts/OFL-NotoSerifSC.txt`
 
-## Sparkle
+Noto Serif SC is the interface typeface used by Athenal.
 
-Sparkle 2 (auto-updates) is planned and will be listed with its license and
-copyright notice when the dependency is added.
+## IBM Plex Mono
+
+- Project: IBM Plex Mono, distributed via Google Fonts
+- License: SIL Open Font License 1.1
+- Copyright: © 2017 IBM Corp. with Reserved Font Name "Plex".
+- Files: `Support/Fonts/IBMPlexMono-*.ttf`, `Support/Fonts/OFL-IBMPlexMono.txt`
+
+IBM Plex Mono is the terminal and identifier typeface used by Athenal.
 
 ---
 
