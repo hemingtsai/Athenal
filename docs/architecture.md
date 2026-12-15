@@ -150,10 +150,11 @@ Host's bounded replay journal and ended local Sessions persist a final-screen
 snapshot. A binary terminal snapshot format for exact mirror resynchronisation
 and long-session retention remains ahead.
 
-Still ahead before 1.0: CI, an ad-hoc-signed DMG release package, accessibility
-review, performance checks, and final installation/cleanup. A Host-side terminal
-snapshot format with per-view backpressure for exact mirror resynchronisation
-and periodic snapshots for crash recovery remain post-1.0 refinements.
+Still ahead before 1.0: the accessibility and performance pass and final
+installation/cleanup; CI and release packaging are covered by the release
+workflows. A Host-side terminal snapshot format with per-view backpressure for
+exact mirror resynchronisation and periodic snapshots for crash recovery remain
+post-1.0 refinements.
 
 ## Localization
 
@@ -168,7 +169,24 @@ The resource bundle is copied into both `Athenal.app` and the `Athenal Daemon`
 helper. Helper executables locate the bundle from their executable path, and a
 missing bundle falls back to the English key rather than aborting startup.
 `scripts/check-localization.py` is the release gate for key coverage and format
-specifier compatibility between languages.
+specifier compatibility between languages. The terminal engine's own
+process-exit overlay is drawn by the bundled Ghostty library and remains in
+English; terminal output is never translated.
+
+## CI and releases
+
+`.github/workflows/ci.yml` runs on GitHub's `xcode-27` macOS 27 runner. It runs
+the package tests, the localization gate, a debug app bundle, bundle-content
+checks, and verifies the ad-hoc code signature. Pushes to `main` and pull
+requests are checked.
+
+`.github/workflows/release.yml` runs on `v*` tags. It repeats the test and
+localization gates, builds an Apple Silicon release app with the tag's version,
+packages the DMG and SHA-256 checksum through `scripts/release-dmg.sh`, and
+publishes a GitHub Release. The disk image contains an Applications link,
+`Installation.txt` with the Gatekeeper flow for ad-hoc-signed builds, and the
+project and third-party license files. The release workflow requires
+`contents: write`; the regular CI job is read-only.
 
 ## Repository and release
 

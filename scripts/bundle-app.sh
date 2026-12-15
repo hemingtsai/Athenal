@@ -7,6 +7,14 @@ BUILD_FLAGS=()
 if [[ -n "${ATHENAL_SWIFT_BUILD_FLAGS:-}" ]]; then
   BUILD_FLAGS=(${=ATHENAL_SWIFT_BUILD_FLAGS})
 fi
+if [[ -n "${ATHENAL_VERSION:-}" && ! "${ATHENAL_VERSION}" =~ ^[0-9A-Za-z][0-9A-Za-z.-]*$ ]]; then
+  echo "Invalid ATHENAL_VERSION: ${ATHENAL_VERSION}" >&2
+  exit 2
+fi
+if [[ -n "${ATHENAL_BUILD:-}" && ! "${ATHENAL_BUILD}" =~ ^[0-9]+$ ]]; then
+  echo "Invalid ATHENAL_BUILD: ${ATHENAL_BUILD}" >&2
+  exit 2
+fi
 
 cd "$ROOT"
 swift build -c "$CONFIG" "${BUILD_FLAGS[@]}"
@@ -37,6 +45,24 @@ done
 
 cp -R "$ROOT/Support/Fonts" "$APP/Contents/Resources/Fonts"
 cp "$ROOT/Support/Athenal.icns" "$APP/Contents/Resources/Athenal.icns"
+mkdir -p "$APP/Contents/Resources/Licenses"
+cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/THIRD_PARTY_NOTICES.md" \
+  "$APP/Contents/Resources/Licenses/"
+
+if [[ -n "${ATHENAL_VERSION:-}" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${ATHENAL_VERSION}" \
+    "$APP/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${ATHENAL_VERSION}" \
+    "$HELPER/Contents/Info.plist"
+fi
+if [[ -n "${ATHENAL_BUILD:-}" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${ATHENAL_BUILD}" \
+    "$APP/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${ATHENAL_BUILD}" \
+    "$HELPER/Contents/Info.plist"
+fi
+# Distribution copies should not retain the build user's restrictive umask.
+chmod -R go+rX "$APP"
 
 # All builds, including release packages, use an ad-hoc signature. macOS will
 # still require the user to allow the downloaded app on first launch.

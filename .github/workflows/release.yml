@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build ad-hoc DMG and publish
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Test
+        run: swift test
+
+      - name: Localization gate
+        run: python3 scripts/check-localization.py
+
+      - name: Derive version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9A-Za-z][0-9A-Za-z.-]*$ ]]; then
+            echo "Invalid release version: $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build the DMG
+        env:
+          ATHENAL_VERSION: ${{ steps.version.outputs.version }}
+          ATHENAL_BUILD: ${{ github.run_number }}
+        run: ./scripts/release-dmg.sh
+
+      - name: Build release notes
+        run: |
+          {
+            echo "## Changes"
+            previous="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+            if [[ -n "$previous" ]]; then
+              git log --no-merges --pretty='- %s' "$previous..HEAD"
+            else
+              git log --no-merges --pretty='- %s' HEAD
+            fi
+            echo
+            cat Support/ReleaseNotes.md
+          } > release-notes.md
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/Athenal-${version}.dmg" \
+            "dist/Athenal-${version}.dmg.sha256" \
+            --title "Athenal $version" \
+            --notes-file release-notes.md \
+            --verify-tag

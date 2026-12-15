@@ -83,6 +83,28 @@ python3 scripts/check-localization.py
 The localization gate checks that every key used in source has both English and
 Simplified Chinese strings and that format specifiers match across languages.
 
+## Releasing
+
+Releases are built by GitHub Actions when a version tag is pushed:
+
+```sh
+git tag -a v1.0.0 -m "Athenal 1.0.0"
+git push origin v1.0.0
+```
+
+The release workflow runs the tests and localization gate, builds the Apple
+Silicon ad-hoc-signed DMG with `scripts/release-dmg.sh`, verifies the signature,
+and publishes the DMG plus its SHA-256 checksum to GitHub Releases. To produce
+the same artifact locally:
+
+```sh
+./scripts/release-dmg.sh 1.0.0
+```
+
+The DMG contains an Applications shortcut and an `Installation.txt` with the
+Gatekeeper flow for ad-hoc-signed builds. The app bundle carries the MIT/Apache
+and third-party license files.
+
 ## License
 
 Athenal is dual-licensed under **MIT OR Apache-2.0**, at your option.

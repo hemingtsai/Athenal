@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test, localize, and bundle
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Test
+        run: swift test
+
+      - name: Localization gate
+        run: python3 scripts/check-localization.py
+
+      - name: Bundle the app
+        run: ./scripts/bundle-app.sh debug
+
+      - name: Verify bundle contents
+        run: |
+          test -x dist/Athenal.app/Contents/MacOS/Athenal
+          test -x "dist/Athenal.app/Contents/Library/LoginItems/Athenal Daemon.app/Contents/MacOS/AthenalDaemon"
+          test -x dist/Athenal.app/Contents/Helpers/athenal-pty-exec
+          test -f dist/Athenal.app/Contents/Resources/Athenal_AthenalCore.bundle/Contents/Resources/zh-Hans.lproj/Localizable.strings
+          test -f "dist/Athenal.app/Contents/Library/LoginItems/Athenal Daemon.app/Contents/Resources/Athenal_AthenalCore.bundle/Contents/Resources/zh-Hans.lproj/Localizable.strings"
+          test -f dist/Athenal.app/Contents/Resources/Licenses/LICENSE-MIT
+          test -f dist/Athenal.app/Contents/Resources/Licenses/LICENSE-APACHE
+          test -f dist/Athenal.app/Contents/Resources/Licenses/THIRD_PARTY_NOTICES.md
+
+      - name: Verify ad-hoc signature
+        run: |
+          codesign --verify --deep --strict --verbose=2 dist/Athenal.app
+          codesign -dv --verbose=2 dist/Athenal.app 2>&1 | tee "$RUNNER_TEMP/codesign.txt"
+          grep -q 'Signature=adhoc' "$RUNNER_TEMP/codesign.txt"
