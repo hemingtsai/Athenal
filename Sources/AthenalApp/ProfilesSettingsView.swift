@@ -114,8 +114,17 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
         for field in [nameField, shellField, argumentsField, workingDirectoryField, startupField] {
             field.delegate = self
         }
+        nameField.setAccessibilityLabel(L10n.tr("Name"))
+        shellField.setAccessibilityLabel(L10n.tr("Shell"))
+        argumentsField.setAccessibilityLabel(L10n.tr("Arguments"))
+        workingDirectoryField.setAccessibilityLabel(L10n.tr("Working directory"))
+        startupField.setAccessibilityLabel(L10n.tr("Startup command"))
 
         environmentTextView.delegate = self
+        environmentTextView.setAccessibilityLabel(L10n.tr("Environment"))
+        environmentTextView.setAccessibilityHelp(
+            L10n.tr("One KEY=VALUE per line. Lines starting with # are ignored."),
+        )
         environmentTextView.isRichText = false
         environmentTextView.isEditable = true
         environmentTextView.isSelectable = true
