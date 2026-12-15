@@ -55,6 +55,7 @@ public enum HostOperation {
     public static let setCwd = "setCwd"
     public static let reconnect = "reconnect"
     public static let remoteCwd = "remoteCwd"
+    public static let setSnapshotPolicy = "setSnapshotPolicy"
     public static let end = "end"
     public static let shutdown = "shutdown"
 }
@@ -92,6 +93,9 @@ public struct HostRequest: Codable, Sendable {
     public var sshTarget: String?
     public var remoteAttachOnly: Bool?
     public var killRemoteSessions: Bool?
+    public var snapshotRetentionDays: Int?
+    public var snapshotTotalMegabytes: Int?
+    public var snapshotPerSessionMegabytes: Int?
 
     public init(
         id: String? = nil,
@@ -113,6 +117,9 @@ public struct HostRequest: Codable, Sendable {
         sshTarget: String? = nil,
         remoteAttachOnly: Bool? = nil,
         killRemoteSessions: Bool? = nil,
+        snapshotRetentionDays: Int? = nil,
+        snapshotTotalMegabytes: Int? = nil,
+        snapshotPerSessionMegabytes: Int? = nil,
     ) {
         self.id = id
         self.op = op
@@ -133,6 +140,9 @@ public struct HostRequest: Codable, Sendable {
         self.sshTarget = sshTarget
         self.remoteAttachOnly = remoteAttachOnly
         self.killRemoteSessions = killRemoteSessions
+        self.snapshotRetentionDays = snapshotRetentionDays
+        self.snapshotTotalMegabytes = snapshotTotalMegabytes
+        self.snapshotPerSessionMegabytes = snapshotPerSessionMegabytes
     }
 }
 

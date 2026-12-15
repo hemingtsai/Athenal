@@ -39,45 +39,54 @@ Session Host (one process per logged-in user)
 
 - The Daemon persists workspaces, local profiles, runners, remote Session
   records, settings (including keymap overrides), and window/tab/pane layout in
-  the current state document, and is the intended home for ended-session
-  snapshots. It starts at login as an SMAppService login item. A normal Quit
-  exits successfully; the GUI starts the helper again on demand.
+  the current state document. It starts at login as an SMAppService login item.
+  A normal Quit exits successfully; the GUI starts the helper again on demand.
 - The Session Host owns live terminals, terminal mirrors, PTY/SSH connectors,
-  shell-integration state, and notification events. It survives a Daemon
-  or GUI exit. A Host crash interrupts local sessions; remote tmux survives.
+  shell-integration state, notification events, and local closed-session
+  snapshot files. It survives a Daemon or GUI exit. A Host crash interrupts
+  local running sessions; remote tmux survives.
 - The GUI owns presentation only. Durable changes go through the Daemon.
 - There is no root service and no session survival across user logout.
 
 ## Terminal data path
 
-- The Host holds the authoritative terminal using libghostty-vt and exposes
-  snapshots of complete terminal state. It does not embed a renderer or fonts.
-- A view receives a binary snapshot on attach, reconnect, or focus promotion,
-  followed by ordered VT output chunks from a known sequence number. Raw output
-  history is not replayed to new views.
+- The Host owns PTY/SSH connectors, a bounded 32 MiB raw replay journal per
+  Session, and process metadata. It does not render terminal content; each GUI
+  view emulates through libghostty's in-memory terminal backend.
+- A view attaches by replaying the Session's journal, then follows live output.
+  Mirrored and reattached views are rebuilt from that bounded history, which is
+  the current resynchronisation mechanism.
 - At most one interactive view per Session may answer terminal queries. Other
-  mirrored views are read-only observers. Focus transfer is completed through a
-  fresh snapshot so terminal queries are not answered twice.
-- The focused view owns the terminal dimensions. Resizes reach the Host and are
-  broadcast to every view. Backpressure is per view; a slow view is detached and
-  resynchronised rather than blocking the PTY.
-- On process exit the Host captures a final snapshot, marks the Session exited,
-  and releases runtime resources. Views become read-only.
+  mirrored views are read-only observers; the focused view is preferred as the
+  interactive one.
+- Resizes from an interactive view reach the Host and are applied to the
+  Session's PTY. Each distinct Session in a split owns its own dimensions.
+- On process exit the Host marks the Session exited and, for local Sessions,
+  writes a final snapshot. Views receive the exit and become read-only.
 - Shell integration follows Ghostty's OSC 133 / OSC 7 protocols. Local zsh and
   bash 4+ sessions receive the Ghostty integration automatically. macOS's
   `/bin/bash` 3.2 ignores the `ENV` injection contract; it can source the
   bundled `ghostty.bash` from its own startup file instead. Remote sessions
-  depend on what the remote shell already emits.
+  depend on what the remote shell already emits. The Host also scans raw OSC 7
+  for working-directory metadata, so a remote host name does not block cwd
+  tracking.
 
 ## Persistence and retention
 
-- Only exited sessions (and sessions ended while quitting Athenal) produce
-  snapshots on disk. Active terminal state stays in memory.
-- Defaults: 7-day lifetime, 256 MiB total store, 4 MiB per session; the oldest
-  history is truncated first and then the oldest entries are evicted.
-- There are no per-session output logs. Diagnostics and crash records are
-  bounded and contain no terminal content. Diagnostics export is explicit.
-- Database migrations are versioned and take a recovery copy before running.
+- Local snapshots are written when a Session exits naturally, and for running
+  local Sessions when Athenal quits. Between exits, active terminal output
+  remains in memory.
+- Each snapshot stores metadata plus the last 4 MiB of the Session journal. The
+  default policy is a 7-day lifetime and a 256 MiB total payload budget. Payload
+  is truncated from the front when over the per-session limit, and the oldest
+  snapshots are evicted first. General Settings exposes the lifetime and total
+  budget.
+- A fresh Host restores snapshots as exited local Sessions, so their tabs,
+  metadata, and final screens return after a Host restart or full quit.
+- There are no per-session output logs; snapshot retention is the only
+  terminal-content persistence.
+- The workspace document and snapshot metadata carry versions. Migrations fill
+  newer defaults.
 
 ## Implementation status
 
@@ -90,7 +99,8 @@ The current development tree implements:
   title/cwd metadata, and graceful process-exit events;
 - an embedded menu-bar Daemon registered as a login item, owning the
   workspace/tab document over a peer-validated Unix socket, with Open Athenal
-  and a confirmed Quit that ends local sessions;
+  and a confirmed Quit that ends local sessions, retains their closed-session
+  history, and asks separately about remote sessions;
 - binary split trees with draggable dividers, pane headers that appear only in
   split tabs, focus transfer, close-view/close-tab actions, and mirrored panes
   of one Session;
@@ -110,6 +120,10 @@ The current development tree implements:
   UserNotifications delivery that opens the originating Session when clicked.
   Notifications can be turned off in Settings and the system permission pane is
   linked from there;
+- durable closed-session history for ended local Sessions: Host snapshot files
+  with metadata, a 4 MiB per-session payload, 7-day/256 MiB defaults,
+  configurable lifetime and total limits in Settings, and restoration after a
+  Host restart or full quit;
 - local and remote Runners managed in Settings, with a Runner chooser for new
   Sessions. Remote Sessions use `/usr/bin/ssh -tt` and one dedicated tmux
   session per pane on the `athenal` tmux socket, with the tmux status line
@@ -131,13 +145,14 @@ Each Session has at most one interactive view, preferring the focused pane.
 That view may send input, terminal responses, and PTY resize requests; other
 views of the same Session render read-only. A non-focused split pane still owns
 the size of its distinct Session. Today mirrored panes attach through the
-Host's bounded replay journal. The binary snapshot protocol remains the next
-step for exact mirror resynchronisation and long-session retention.
+Host's bounded replay journal and ended local Sessions persist a final-screen
+snapshot. A binary terminal snapshot format for exact mirror resynchronisation
+and long-session retention remains ahead.
 
-Still ahead before 1.0: snapshots/retention (the Host currently keeps a bounded
-in-memory VT replay journal), fresh-snapshot mirror resynchronisation, multiple
-windows, Sparkle updates, localisation, bundled fonts and app icon, and the
-signed release pipeline.
+Still ahead before 1.0: a Host-side terminal snapshot format and per-view
+backpressure for exact mirror resynchronisation, periodic snapshots for crash
+recovery of running local Sessions, multiple windows, Sparkle updates,
+localisation, bundled fonts and app icon, and the signed release pipeline.
 
 ## Repository and release
 

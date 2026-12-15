@@ -31,6 +31,13 @@ final class AppModel {
         daemon: DaemonClient,
     ) async throws -> AppModel {
         let loaded = try await daemon.loadState()
+        if let state = loaded.state {
+            try? await host.setSnapshotPolicy(
+                retentionDays: state.settings.sessionSnapshotRetentionDays,
+                totalMegabytes: state.settings.sessionSnapshotTotalMegabytes,
+                perSessionMegabytes: 4,
+            )
+        }
         let summaries = try await host.listSessions()
         let model = AppModel(host: host, daemon: daemon, state: loaded.state ?? AthenalUIState())
         for summary in summaries {

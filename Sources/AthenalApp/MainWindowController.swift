@@ -691,13 +691,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "End Session?"
+        let isLocalClosedSession = summary.sshTarget == nil && !summary.isRunning
+        alert.messageText = isLocalClosedSession ? "Remove Session?" : "End Session?"
         if summary.sshTarget != nil {
             alert.informativeText = "This ends the remote tmux session when it can be reached and closes every view of this Session. Local files on the remote host are unchanged."
+        } else if summary.isRunning {
+            alert.informativeText = "This terminates the running process, removes this Session, and closes every view of it."
         } else {
-            alert.informativeText = "This terminates the running process and closes every view of this Session."
+            alert.informativeText = "This removes this Session and its saved final screen."
         }
-        alert.addButton(withTitle: "End Session")
+        alert.addButton(withTitle: isLocalClosedSession ? "Remove" : "End Session")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }

@@ -1,0 +1,159 @@
+import Foundation
+import XCTest
+@testable import AthenalCore
+
+final class LocalSessionSnapshotStoreTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func temporaryDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("athenal-snapshot-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private func snapshot(
+        id: String = UUID().uuidString,
+        exitAt: Date? = nil,
+        journal: Data = Data("hello".utf8),
+    ) -> LocalSessionSnapshot {
+        LocalSessionSnapshot(
+            sessionID: id,
+            title: "Work",
+            cwd: "/tmp",
+            shell: "/bin/zsh",
+            arguments: ["-l"],
+            profileID: UUID().uuidString,
+            runnerID: AthenalRunner.localID.uuidString,
+            runnerName: "Local",
+            createdAt: (exitAt ?? now).addingTimeInterval(-60),
+            exitAt: exitAt ?? now,
+            exitCode: 0,
+            exitSignal: nil,
+            cols: 80,
+            rows: 24,
+            journal: journal,
+            journalTruncated: false,
+        )
+    }
+
+    func testRoundTripPreservesMetadataAndJournal() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalSessionSnapshotStore(directoryURL: directory)
+        let snapshot = snapshot(journal: Data("final screen".utf8))
+        let evicted = try store.save(snapshot, now: now)
+        XCTAssertTrue(evicted.isEmpty)
+
+        let loaded = try XCTUnwrap(try store.loadAll(now: now).first)
+        XCTAssertEqual(loaded, snapshot)
+
+        let fileAttributes = try FileManager.default.attributesOfItem(
+            atPath: directory.appendingPathComponent("\(snapshot.sessionID).bin").path,
+        )
+        XCTAssertEqual((fileAttributes[.posixPermissions] as? Int) ?? 0, 0o600)
+        let directoryAttributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+        XCTAssertEqual((directoryAttributes[.posixPermissions] as? Int) ?? 0, 0o700)
+    }
+
+    func testPerSessionLimitKeepsTheNewestBytes() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalSessionSnapshotStore(
+            directoryURL: directory,
+            limits: .init(retentionInterval: 3600, totalBytes: 1000, perSessionBytes: 4),
+        )
+        let snapshot = snapshot(journal: Data("0123456789".utf8))
+        try store.save(snapshot, now: now)
+        let loaded = try XCTUnwrap(try store.loadAll(now: now).first)
+        XCTAssertEqual(loaded.journal, Data("6789".utf8))
+        XCTAssertTrue(loaded.journalTruncated)
+    }
+
+    func testRetentionRemovesExpiredSnapshots() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let store = LocalSessionSnapshotStore(
+            directoryURL: directory,
+            limits: .init(retentionInterval: 30 * 24 * 3600, totalBytes: 1000, perSessionBytes: 100),
+        )
+        let oldID = UUID().uuidString
+        let newID = UUID().uuidString
+        try store.save(snapshot(id: oldID, exitAt: now.addingTimeInterval(-10 * 24 * 3600)), now: now)
+        try store.save(snapshot(id: newID, exitAt: now.addingTimeInterval(-1 * 24 * 3600)), now: now)
+
+        let evicted = try store.setLimits(
+            .init(retentionInterval: 7 * 24 * 3600, totalBytes: 1000, perSessionBytes: 100),
+            now: now,
+        )
+        XCTAssertEqual(evicted, [oldID])
+        XCTAssertEqual(try store.loadAll(now: now).map(\.sessionID), [newID])
+    }
+
+    func testTotalQuotaEvictsOldestSnapshots() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date(timeIntervalSince1970: 1_950_000_000)
+        let store = LocalSessionSnapshotStore(
+            directoryURL: directory,
+            limits: .init(retentionInterval: 30 * 24 * 3600, totalBytes: 200, perSessionBytes: 100),
+        )
+        let first = UUID().uuidString
+        let second = UUID().uuidString
+        let third = UUID().uuidString
+        try store.save(
+            snapshot(id: first, exitAt: now.addingTimeInterval(-30), journal: Data(repeating: 66, count: 100)),
+            now: now,
+        )
+        try store.save(
+            snapshot(id: second, exitAt: now.addingTimeInterval(-20), journal: Data(repeating: 67, count: 100)),
+            now: now,
+        )
+        let evicted = try store.save(
+            snapshot(id: third, exitAt: now.addingTimeInterval(-10), journal: Data(repeating: 65, count: 100)),
+            now: now,
+        )
+        XCTAssertEqual(evicted, [first])
+        XCTAssertEqual(try store.loadAll(now: now).map(\.sessionID), [second, third])
+    }
+
+    func testCorruptMetadataIsRemoved() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalSessionSnapshotStore(directoryURL: directory)
+        let snapshot = snapshot()
+        try store.save(snapshot, now: now)
+        let metaURL = directory.appendingPathComponent("\(snapshot.sessionID).json")
+        try Data("not json".utf8).write(to: metaURL)
+        XCTAssertTrue(try store.loadAll(now: now).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: metaURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: directory.appendingPathComponent("\(snapshot.sessionID).bin").path,
+        ))
+    }
+
+    func testRemoveDeletesBothFiles() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalSessionSnapshotStore(directoryURL: directory)
+        let snapshot = snapshot()
+        try store.save(snapshot, now: now)
+        try store.remove(sessionID: snapshot.sessionID)
+        XCTAssertTrue(try store.loadAll(now: now).isEmpty)
+    }
+
+    func testInvalidSessionIDIsRejected() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalSessionSnapshotStore(directoryURL: directory)
+        XCTAssertThrowsError(try store.save(snapshot(id: "../escape"), now: now))
+    }
+
+    func testDefaultLimitsMatchTheDocumentedRetention() {
+        let limits = LocalSessionSnapshotStore.Limits.default
+        XCTAssertEqual(limits.retentionInterval, 7 * 24 * 60 * 60)
+        XCTAssertEqual(limits.totalBytes, 256 * 1024 * 1024)
+        XCTAssertEqual(limits.perSessionBytes, 4 * 1024 * 1024)
+    }
+}

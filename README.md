@@ -29,10 +29,11 @@ The product and architecture decisions are recorded in
 - A normal Dock GUI renders terminal views with libghostty and talks to a
   user-level menu-bar daemon over authenticated local IPC.
 - A separate Session Host process owns terminals and survives daemon restarts.
-- Terminal state is handed to views as a snapshot followed by an ordered VT
-  stream, with at most one interactive view per session at a time.
-- Ended sessions are retained as bounded, compressed snapshots. Terminal output
-  is never written as an unbounded log.
+- Terminal views attach through a bounded replay journal followed by ordered
+  output, with at most one interactive view per session at a time.
+- Ended local sessions keep a bounded final-screen snapshot with configurable
+  retention (default seven days / 256 MiB). Terminal output is never written as
+  an unbounded log.
 - Remote sessions use one dedicated tmux session per pane; tmux is only the
   keep-alive layer, while Athenal owns tabs, splits, and view state.
 
@@ -61,7 +62,8 @@ Command Palette and Quick Open, configurable keybindings with a visual
 recorder, desktop notifications with unread markers, menu-bar counting and
 automatic local zsh and bash 4+ shell integration, and SSH + tmux Runners for
 remote Sessions. Detached remote Sessions are restored after a Host restart or
-a full quit, and the tray Quit flow asks separately whether remote tmux sessions
+a full quit; ended local Sessions keep a final-screen snapshot with configurable
+retention. The tray Quit flow asks separately whether remote tmux sessions
 should be kept or ended, and remote splits inherit the focused remote working
 directory. Workspace state is owned by the Daemon. The remaining 1.0 work is
 tracked in the milestones of this repository.

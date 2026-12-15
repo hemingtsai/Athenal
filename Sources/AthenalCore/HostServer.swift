@@ -16,12 +16,12 @@ private final class HostSession: @unchecked Sendable {
     let sshTarget: String?
     let tmuxSession: String?
     let createdAt: Date
-    var pty: PTYProcess
+    var pty: PTYProcess?
     var cwd: String
     var title: String
     var cols: Int
     var rows: Int
-    var isRunning = true
+    var isRunning: Bool
     var exitCode: Int32?
     var exitSignal: Int32?
     var exitAt: Date?
@@ -45,7 +45,14 @@ private final class HostSession: @unchecked Sendable {
         title: String,
         cols: Int,
         rows: Int,
-        pty: PTYProcess,
+        pty: PTYProcess?,
+        createdAt: Date = Date(),
+        isRunning: Bool = true,
+        exitCode: Int32? = nil,
+        exitSignal: Int32? = nil,
+        exitAt: Date? = nil,
+        journal: Data = Data(),
+        journalTruncated: Bool = false,
     ) {
         self.id = id
         self.shell = shell
@@ -60,7 +67,13 @@ private final class HostSession: @unchecked Sendable {
         self.cols = cols
         self.rows = rows
         self.pty = pty
-        self.createdAt = Date()
+        self.createdAt = createdAt
+        self.isRunning = isRunning
+        self.exitCode = exitCode
+        self.exitSignal = exitSignal
+        self.exitAt = exitAt
+        self.journal = journal
+        self.journalTruncated = journalTruncated
         writeQueue = DispatchQueue(label: "app.athenal.host.session.write.\(id)", qos: .userInitiated)
     }
 
@@ -79,6 +92,7 @@ public final class HostServer: @unchecked Sendable {
     private static let replayChunkBytes = 64 * 1024
 
     private let lock = NSLock()
+    private let snapshotStore: LocalSessionSnapshotStore
     private var sessions: [String: HostSession] = [:]
     private var connections: [String: HostConnection] = [:]
     private let listenerFD: Int32
@@ -86,9 +100,14 @@ public final class HostServer: @unchecked Sendable {
     private let listenerPath: String
     private var stopped = false
 
-    public init(socketPath: String = HostPaths.socketURL.path) throws {
+    public init(
+        socketPath: String = HostPaths.socketURL.path,
+        snapshotStore: LocalSessionSnapshotStore = LocalSessionSnapshotStore(),
+    ) throws {
         self.listenerPath = socketPath
+        self.snapshotStore = snapshotStore
         listenerFD = try HostSocket.listen(at: socketPath)
+        loadSnapshots()
     }
 
     public func start() {
@@ -106,13 +125,28 @@ public final class HostServer: @unchecked Sendable {
         stopped = true
         let openSessions = Array(sessions.values)
         let openConnections = Array(connections.values)
+        let now = Date()
+        let snapshots = openSessions.compactMap { session -> LocalSessionSnapshot? in
+            guard session.sshTarget == nil, session.isRunning else { return nil }
+            return makeLocalSnapshot(
+                session,
+                exitAt: now,
+                exitCode: nil,
+                exitSignal: nil,
+            )
+        }
         sessions.removeAll()
         connections.removeAll()
         lock.unlock()
 
+        for snapshot in snapshots {
+            _ = try? snapshotStore.save(snapshot)
+        }
         for session in openSessions {
-            kill(-session.pty.pid, SIGHUP)
-            close(session.pty.masterFD)
+            if let pty = session.pty {
+                kill(-pty.pid, SIGHUP)
+                close(pty.masterFD)
+            }
         }
         for connection in openConnections {
             connection.close()
@@ -202,6 +236,8 @@ public final class HostServer: @unchecked Sendable {
             handleReconnect(request, connection)
         case HostOperation.remoteCwd:
             handleRemoteCwd(request, connection)
+        case HostOperation.setSnapshotPolicy:
+            handleSetSnapshotPolicy(request, connection)
         case HostOperation.end:
             handleEnd(request, connection)
         case HostOperation.shutdown:
@@ -255,6 +291,94 @@ public final class HostServer: @unchecked Sendable {
             }
         }
         _ = group.wait(timeout: .now() + 6)
+    }
+
+    private func loadSnapshots() {
+        do {
+            let snapshots = try snapshotStore.loadAll()
+            for snapshot in snapshots {
+                guard UUID(uuidString: snapshot.sessionID) != nil,
+                      sessions[snapshot.sessionID] == nil
+                else { continue }
+                let cols = max(1, min(snapshot.cols, 1000))
+                let rows = max(1, min(snapshot.rows, 1000))
+                sessions[snapshot.sessionID] = HostSession(
+                    id: snapshot.sessionID,
+                    shell: snapshot.shell,
+                    arguments: snapshot.arguments,
+                    profileID: snapshot.profileID,
+                    runnerID: snapshot.runnerID,
+                    runnerName: snapshot.runnerName,
+                    sshTarget: nil,
+                    tmuxSession: nil,
+                    cwd: snapshot.cwd,
+                    title: String(snapshot.title.prefix(512)),
+                    cols: cols,
+                    rows: rows,
+                    pty: nil,
+                    createdAt: snapshot.createdAt,
+                    isRunning: false,
+                    exitCode: snapshot.exitCode,
+                    exitSignal: snapshot.exitSignal,
+                    exitAt: snapshot.exitAt,
+                    journal: snapshot.journal,
+                    journalTruncated: snapshot.journalTruncated,
+                )
+            }
+        } catch {
+            // History is best-effort; never prevent the Host from starting.
+        }
+    }
+
+    private func makeLocalSnapshot(
+        _ session: HostSession,
+        exitAt: Date,
+        exitCode: Int32?,
+        exitSignal: Int32?,
+    ) -> LocalSessionSnapshot {
+        LocalSessionSnapshot(
+            sessionID: session.id,
+            title: session.title,
+            cwd: session.cwd,
+            shell: session.shell,
+            arguments: session.arguments,
+            profileID: session.profileID,
+            runnerID: session.runnerID,
+            runnerName: session.runnerName,
+            createdAt: session.createdAt,
+            exitAt: exitAt,
+            exitCode: exitCode,
+            exitSignal: exitSignal,
+            cols: session.cols,
+            rows: session.rows,
+            journal: session.journal,
+            journalTruncated: session.journalTruncated,
+        )
+    }
+
+    private func removeSnapshotBackedSessions(_ sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty else { return }
+        lock.lock()
+        var removed: [String] = []
+        for id in sessionIDs {
+            guard let session = sessions[id],
+                  session.sshTarget == nil,
+                  !session.isRunning
+            else { continue }
+            if let pty = session.pty {
+                close(pty.masterFD)
+            }
+            sessions.removeValue(forKey: id)
+            removed.append(id)
+        }
+        let audience = Array(connections.values)
+        lock.unlock()
+        for id in removed {
+            let event = HostEvent(event: HostEventName.ended, session: id)
+            for connection in audience {
+                connection.send(event)
+            }
+        }
     }
 
     private func handleList(_ request: HostRequest, _ connection: HostConnection) {
@@ -398,8 +522,9 @@ public final class HostServer: @unchecked Sendable {
            !startup.isEmpty
         {
             let data = Data((startup + "\n").utf8)
+            guard let masterFD = session.pty?.masterFD else { return }
             session.writeQueue.async {
-                try? HostSocket.writeAll(fd: session.pty.masterFD, data: data)
+                try? HostSocket.writeAll(fd: masterFD, data: data)
             }
         }
 
@@ -446,7 +571,7 @@ public final class HostServer: @unchecked Sendable {
             return
         }
 
-        let previousMasterFD = session.pty.masterFD
+        let previousMasterFD = session.pty?.masterFD
         session.pty = pty
         session.isRunning = true
         session.exitCode = nil
@@ -461,7 +586,9 @@ public final class HostServer: @unchecked Sendable {
         lock.unlock()
         // The old SSH process has exited and its reader is finished; release
         // its PTY master so repeated reconnects do not leak file descriptors.
-        close(previousMasterFD)
+        if let previousMasterFD {
+            close(previousMasterFD)
+        }
 
         let reader = Thread { [weak self] in
             self?.readLoop(session: session)
@@ -595,8 +722,7 @@ public final class HostServer: @unchecked Sendable {
         let session = sessions[sessionID]
         let running = session?.isRunning == true
         lock.unlock()
-        guard let session, running else { return }
-        let output = session.pty.masterFD
+        guard let session, running, let output = session.pty?.masterFD else { return }
         session.writeQueue.async {
             try? HostSocket.writeAll(fd: output, data: data)
         }
@@ -617,8 +743,11 @@ public final class HostServer: @unchecked Sendable {
         }
         session.cols = cols
         session.rows = rows
+        let masterFD = session.pty?.masterFD
         lock.unlock()
-        try? PTYProcess.setWindowSize(fd: session.pty.masterFD, columns: cols, rows: rows)
+        if let masterFD {
+            try? PTYProcess.setWindowSize(fd: masterFD, columns: cols, rows: rows)
+        }
     }
 
     private func handleSetTitle(_ request: HostRequest, _ connection: HostConnection) {
@@ -648,6 +777,25 @@ public final class HostServer: @unchecked Sendable {
             reply(to: request, on: connection, error: nil)
         } else {
             reply(to: request, on: connection, error: "Session not found")
+        }
+    }
+
+    private func handleSetSnapshotPolicy(_ request: HostRequest, _ connection: HostConnection) {
+        let retentionDays = max(1, min(request.snapshotRetentionDays ?? 7, 3650))
+        let totalMegabytes = max(8, min(request.snapshotTotalMegabytes ?? 256, 1_000_000))
+        let requestedPerSession = request.snapshotPerSessionMegabytes ?? 4
+        let perSessionMegabytes = max(1, min(requestedPerSession, totalMegabytes, 64))
+        let limits = LocalSessionSnapshotStore.Limits(
+            retentionInterval: TimeInterval(retentionDays) * 24 * 60 * 60,
+            totalBytes: totalMegabytes * 1024 * 1024,
+            perSessionBytes: perSessionMegabytes * 1024 * 1024,
+        )
+        do {
+            let evicted = try snapshotStore.setLimits(limits)
+            removeSnapshotBackedSessions(evicted)
+            reply(to: request, on: connection, error: nil)
+        } catch {
+            reply(to: request, on: connection, error: error.localizedDescription)
         }
     }
 
@@ -739,17 +887,20 @@ public final class HostServer: @unchecked Sendable {
             reply(to: request, on: connection, error: "Session not found")
             return
         }
-        let subscriptions = Array(session.subscriptions.values)
+        let audience = Array(connections.values)
         session.subscriptions.removeAll()
         lock.unlock()
 
         if session.sshTarget != nil {
             requestRemoteTmuxTermination(for: session)
         }
-        kill(-session.pty.pid, SIGHUP)
-        close(session.pty.masterFD)
-        for subscription in subscriptions {
-            subscription.connection.send(HostEvent(event: HostEventName.ended, session: sessionID))
+        if let pty = session.pty {
+            kill(-pty.pid, SIGHUP)
+            close(pty.masterFD)
+        }
+        try? snapshotStore.remove(sessionID: sessionID)
+        for connection in audience {
+            connection.send(HostEvent(event: HostEventName.ended, session: sessionID))
         }
         reply(to: request, on: connection, error: nil)
     }
@@ -957,7 +1108,8 @@ public final class HostServer: @unchecked Sendable {
 
     private func readLoop(session: HostSession) {
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-        let fd = session.pty.masterFD
+        guard let pty = session.pty else { return }
+        let fd = pty.masterFD
 
         while true {
             let count = buffer.withUnsafeMutableBytes { raw -> Int in
@@ -1025,10 +1177,10 @@ public final class HostServer: @unchecked Sendable {
         }
 
         var status: Int32 = 0
-        let waited = waitpid(session.pty.pid, &status, 0)
+        let waited = waitpid(pty.pid, &status, 0)
         let exitCode: Int32?
         let exitSignal: Int32?
-        if waited == session.pty.pid {
+        if waited == pty.pid {
             if (status & 0x7f) == 0 {
                 exitCode = (status >> 8) & 0xff
                 exitSignal = nil
@@ -1054,12 +1206,21 @@ public final class HostServer: @unchecked Sendable {
         session.exitCode = exitCode
         session.exitSignal = exitSignal
         session.exitAt = exitDate
-        let subscriptions = Array(session.subscriptions.values)
+        let snapshot: LocalSessionSnapshot? = session.sshTarget == nil
+            ? makeLocalSnapshot(session, exitAt: exitDate, exitCode: exitCode, exitSignal: exitSignal)
+            : nil
+        let audience = Array(connections.values)
         let runtimeMilliseconds = Self.runtimeMilliseconds(
             createdAt: session.createdAt,
             exitAt: exitDate,
         )
         lock.unlock()
+
+        if let snapshot {
+            if let evicted = try? snapshotStore.save(snapshot) {
+                removeSnapshotBackedSessions(evicted)
+            }
+        }
 
         let event = HostEvent(
             event: HostEventName.exit,
@@ -1068,8 +1229,8 @@ public final class HostServer: @unchecked Sendable {
             exitSignal: exitSignal,
             runtimeMilliseconds: runtimeMilliseconds,
         )
-        for subscription in subscriptions {
-            subscription.connection.send(event)
+        for connection in audience {
+            connection.send(event)
         }
     }
 }

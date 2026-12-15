@@ -21,4 +21,10 @@ final class ProfileTests: XCTestCase {
     func testSettingsDefaultsNotificationsOn() {
         XCTAssertTrue(AthenalSettings().notificationsEnabled)
     }
+
+    func testSnapshotRetentionDefaults() {
+        let settings = AthenalSettings()
+        XCTAssertEqual(settings.sessionSnapshotRetentionDays, 7)
+        XCTAssertEqual(settings.sessionSnapshotTotalMegabytes, 256)
+    }
 }

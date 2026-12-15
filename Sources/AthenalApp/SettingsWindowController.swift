@@ -265,6 +265,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             settings.notificationsEnabled = enabled
             model.replaceSettings(settings)
         }
+        generalPage.onRetentionChange = { [weak model] days, megabytes in
+            guard let model else { return }
+            var settings = model.settings
+            settings.sessionSnapshotRetentionDays = days
+            settings.sessionSnapshotTotalMegabytes = megabytes
+            model.replaceSettings(settings)
+        }
 
         navRows = Section.allCases.map { section in
             let row = SettingsNavRowView(title: section.title, isSelected: section == selectedSection)
@@ -295,6 +302,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private func selectSection(_ section: Section) {
         keybindingsPage.cancelRecording()
+        if section != selectedSection {
+            generalPage.commitRetentionEdits()
+        }
         selectedSection = section
         generalPage.isHidden = section != .general
         profilesPage.isHidden = section != .profiles
@@ -307,6 +317,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private func refreshPages() {
         generalPage.setNotificationsEnabled(model.settings.notificationsEnabled)
+        generalPage.setRetention(
+            days: model.settings.sessionSnapshotRetentionDays,
+            megabytes: model.settings.sessionSnapshotTotalMegabytes,
+        )
         generalPage.refresh()
         profilesPage.reload(profiles: model.profiles)
         runnersPage.reload(runners: model.runners)
@@ -315,6 +329,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         keybindingsPage.cancelRecording()
+        generalPage.commitRetentionEdits()
         profilesPage.commitPendingEdits()
         runnersPage.commitPendingEdits()
     }

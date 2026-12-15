@@ -270,6 +270,19 @@ public final class HostClient: @unchecked Sendable {
         }
     }
 
+    public func setSnapshotPolicy(
+        retentionDays: Int,
+        totalMegabytes: Int,
+        perSessionMegabytes: Int = 4,
+    ) async throws {
+        _ = try await request(HostRequest(
+            op: HostOperation.setSnapshotPolicy,
+            snapshotRetentionDays: retentionDays,
+            snapshotTotalMegabytes: totalMegabytes,
+            snapshotPerSessionMegabytes: perSessionMegabytes,
+        ))
+    }
+
     public func remoteCwd(sessionID: String) async throws -> String? {
         let event = try await request(HostRequest(
             op: HostOperation.remoteCwd,

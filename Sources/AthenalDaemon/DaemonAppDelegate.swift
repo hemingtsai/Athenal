@@ -161,8 +161,8 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
                 alert.alertStyle = .warning
                 alert.messageText = "Quit Athenal?"
                 alert.informativeText = remoteSessions.isEmpty
-                    ? "This ends \(localSessions.count) local terminal session(s)."
-                    : "This ends \(localSessions.count) local terminal session(s). You will be asked about remote sessions next."
+                    ? "This ends \(localSessions.count) local terminal session(s). Their final screens are kept in Closed Sessions."
+                    : "This ends \(localSessions.count) local terminal session(s). Their final screens are kept in Closed Sessions. You will be asked about remote sessions next."
                 alert.addButton(withTitle: "Quit")
                 alert.addButton(withTitle: "Cancel")
                 NSApp.activate(ignoringOtherApps: true)

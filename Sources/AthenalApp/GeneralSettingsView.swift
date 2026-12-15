@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor
-final class GeneralSettingsView: FlippedView {
+final class GeneralSettingsView: FlippedView, NSTextFieldDelegate {
     private let titleLabel = PassthroughLabel(
         text: "General",
         font: AthenalFont.serif(size: 22, weight: .semibold),
@@ -15,6 +15,7 @@ final class GeneralSettingsView: FlippedView {
     private let launchAtLoginCheckbox = AthenalCheckbox(title: "Launch at Login", isOn: false)
     private let notificationsCheckbox = AthenalCheckbox(title: "Notifications", isOn: false)
     var onNotificationsChange: ((Bool) -> Void)?
+    var onRetentionChange: ((Int, Int) -> Void)?
     private let launchDescription = PassthroughLabel(
         text: "Start Athenal and its menu-bar Daemon automatically when you log in.",
         font: AthenalFont.serif(size: 12),
@@ -45,6 +46,46 @@ final class GeneralSettingsView: FlippedView {
         target: nil,
         action: #selector(GeneralSettingsView.openNotificationSettings),
     )
+    private let retentionHairline = HairlineView()
+    private let retentionTitle = PassthroughLabel(
+        text: "Closed Sessions",
+        font: AthenalFont.serif(size: 13, weight: .medium),
+        color: AthenalColor.text,
+    )
+    private let retentionDescription = PassthroughLabel(
+        text: "Ended local sessions keep a final-screen replay.",
+        font: AthenalFont.serif(size: 12),
+        color: AthenalColor.textSecondary,
+    )
+    private let retentionDaysLabel = PassthroughLabel(
+        text: "Keep closed sessions for",
+        font: AthenalFont.serif(size: 12),
+        color: AthenalColor.textSecondary,
+    )
+    private let retentionDaysField = AthenalLineTextField(frame: .zero)
+    private let retentionDaysSuffix = PassthroughLabel(
+        text: "days",
+        font: AthenalFont.serif(size: 12),
+        color: AthenalColor.textSecondary,
+    )
+    private let retentionTotalLabel = PassthroughLabel(
+        text: "Limit history store to",
+        font: AthenalFont.serif(size: 12),
+        color: AthenalColor.textSecondary,
+    )
+    private let retentionTotalField = AthenalLineTextField(frame: .zero)
+    private let retentionTotalSuffix = PassthroughLabel(
+        text: "MB",
+        font: AthenalFont.serif(size: 12),
+        color: AthenalColor.textSecondary,
+    )
+    private let retentionNote = PassthroughLabel(
+        text: "Up to 4 MB per session. Remote sessions are not affected.",
+        font: AthenalFont.serif(size: 12),
+        color: AthenalColor.muted,
+    )
+    private var storedRetentionDays = 7
+    private var storedRetentionMegabytes = 256
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -56,6 +97,10 @@ final class GeneralSettingsView: FlippedView {
         }
         openLoginItemsButton.target = self
         notificationSettingsButton.target = self
+        retentionDaysField.delegate = self
+        retentionTotalField.delegate = self
+        retentionDaysField.setAccessibilityLabel("Closed session retention days")
+        retentionTotalField.setAccessibilityLabel("Closed session history limit in megabytes")
         addSubview(titleLabel)
         addSubview(subtitleLabel)
         addSubview(launchAtLoginCheckbox)
@@ -66,6 +111,16 @@ final class GeneralSettingsView: FlippedView {
         addSubview(notificationsCheckbox)
         addSubview(notificationsDescription)
         addSubview(notificationSettingsButton)
+        addSubview(retentionHairline)
+        addSubview(retentionTitle)
+        addSubview(retentionDescription)
+        addSubview(retentionDaysLabel)
+        addSubview(retentionDaysField)
+        addSubview(retentionDaysSuffix)
+        addSubview(retentionTotalLabel)
+        addSubview(retentionTotalField)
+        addSubview(retentionTotalSuffix)
+        addSubview(retentionNote)
     }
 
     @available(*, unavailable)
@@ -75,6 +130,40 @@ final class GeneralSettingsView: FlippedView {
 
     func setNotificationsEnabled(_ enabled: Bool) {
         notificationsCheckbox.isOn = enabled
+    }
+
+    func setRetention(days: Int, megabytes: Int) {
+        storedRetentionDays = max(1, min(days, 3650))
+        storedRetentionMegabytes = max(8, min(megabytes, 1_000_000))
+        retentionDaysField.stringValue = "\(storedRetentionDays)"
+        retentionTotalField.stringValue = "\(storedRetentionMegabytes)"
+    }
+
+    func commitRetentionEdits() {
+        let daysText = retentionDaysField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let totalText = retentionTotalField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let days = Int(daysText), let total = Int(totalText) else {
+            retentionDaysField.stringValue = "\(storedRetentionDays)"
+            retentionTotalField.stringValue = "\(storedRetentionMegabytes)"
+            return
+        }
+        let clampedDays = max(1, min(days, 3650))
+        let clampedTotal = max(8, min(total, 1_000_000))
+        retentionDaysField.stringValue = "\(clampedDays)"
+        retentionTotalField.stringValue = "\(clampedTotal)"
+        guard clampedDays != storedRetentionDays || clampedTotal != storedRetentionMegabytes else {
+            return
+        }
+        storedRetentionDays = clampedDays
+        storedRetentionMegabytes = clampedTotal
+        onRetentionChange?(clampedDays, clampedTotal)
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField,
+              field === retentionDaysField || field === retentionTotalField
+        else { return }
+        commitRetentionEdits()
     }
 
     func refresh() {
@@ -140,6 +229,16 @@ final class GeneralSettingsView: FlippedView {
             width: max(120, notificationButtonSize.width),
             height: max(22, notificationButtonSize.height),
         )
+        retentionHairline.frame = NSRect(x: 28, y: 350, width: bounds.width - 56, height: 1)
+        retentionTitle.frame = NSRect(x: 28, y: 370, width: bounds.width - 56, height: 18)
+        retentionDescription.frame = NSRect(x: 28, y: 394, width: bounds.width - 56, height: 16)
+        retentionDaysLabel.frame = NSRect(x: 28, y: 430, width: 190, height: 16)
+        retentionDaysField.frame = NSRect(x: 224, y: 426, width: 64, height: 24)
+        retentionDaysSuffix.frame = NSRect(x: 296, y: 430, width: 40, height: 16)
+        retentionTotalLabel.frame = NSRect(x: 28, y: 466, width: 190, height: 16)
+        retentionTotalField.frame = NSRect(x: 224, y: 462, width: 80, height: 24)
+        retentionTotalSuffix.frame = NSRect(x: 312, y: 466, width: 40, height: 16)
+        retentionNote.frame = NSRect(x: 28, y: 500, width: bounds.width - 56, height: 16)
     }
 
     override func viewDidChangeEffectiveAppearance() {

@@ -1,0 +1,355 @@
+import Foundation
+
+/// A final-screen snapshot for a local Session. Remote Sessions keep running
+/// in tmux and are restored from their own durable records instead.
+public struct LocalSessionSnapshot: Sendable, Equatable {
+    public var sessionID: String
+    public var title: String
+    public var cwd: String
+    public var shell: String
+    public var arguments: [String]
+    public var profileID: String?
+    public var runnerID: String?
+    public var runnerName: String?
+    public var createdAt: Date
+    public var exitAt: Date
+    public var exitCode: Int32?
+    public var exitSignal: Int32?
+    public var cols: Int
+    public var rows: Int
+    public var journal: Data
+    public var journalTruncated: Bool
+
+    public init(
+        sessionID: String,
+        title: String,
+        cwd: String,
+        shell: String,
+        arguments: [String],
+        profileID: String? = nil,
+        runnerID: String? = nil,
+        runnerName: String? = nil,
+        createdAt: Date,
+        exitAt: Date,
+        exitCode: Int32? = nil,
+        exitSignal: Int32? = nil,
+        cols: Int,
+        rows: Int,
+        journal: Data,
+        journalTruncated: Bool = false,
+    ) {
+        self.sessionID = sessionID
+        self.title = title
+        self.cwd = cwd
+        self.shell = shell
+        self.arguments = arguments
+        self.profileID = profileID
+        self.runnerID = runnerID
+        self.runnerName = runnerName
+        self.createdAt = createdAt
+        self.exitAt = exitAt
+        self.exitCode = exitCode
+        self.exitSignal = exitSignal
+        self.cols = cols
+        self.rows = rows
+        self.journal = journal
+        self.journalTruncated = journalTruncated
+    }
+}
+
+public enum LocalSessionSnapshotError: Error, LocalizedError {
+    case invalidSessionID
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidSessionID: "A snapshot requires a UUID session id."
+        }
+    }
+}
+
+/// Bounded, file-backed history for ended local Sessions. Each snapshot has a
+/// metadata JSON file and a journal payload. Quotas are measured in journal
+/// bytes and are enforced oldest-first whenever a snapshot is written or the
+/// policy changes.
+public final class LocalSessionSnapshotStore: @unchecked Sendable {
+    public struct Limits: Sendable, Equatable {
+        public var retentionInterval: TimeInterval
+        public var totalBytes: Int
+        public var perSessionBytes: Int
+
+        public init(
+            retentionInterval: TimeInterval,
+            totalBytes: Int,
+            perSessionBytes: Int,
+        ) {
+            self.retentionInterval = retentionInterval
+            self.totalBytes = totalBytes
+            self.perSessionBytes = perSessionBytes
+        }
+
+        public static let `default` = Limits(
+            retentionInterval: 7 * 24 * 60 * 60,
+            totalBytes: 256 * 1024 * 1024,
+            perSessionBytes: 4 * 1024 * 1024,
+        )
+    }
+
+    private static let metadataVersion = 1
+    private let directoryURL: URL
+    private let fileManager: FileManager
+    private let lock = NSLock()
+    private var currentLimits: Limits
+
+    public init(
+        directoryURL: URL = HostPaths.supportDirectoryURL
+            .appendingPathComponent("Snapshots", isDirectory: true),
+        limits: Limits = .default,
+    ) {
+        self.directoryURL = directoryURL
+        fileManager = FileManager.default
+        currentLimits = limits
+    }
+
+    public var limits: Limits {
+        lock.lock()
+        defer { lock.unlock() }
+        return currentLimits
+    }
+
+    public func setLimits(_ limits: Limits, now: Date = Date()) throws -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        currentLimits = limits
+        return try pruneLocked(now: now)
+    }
+
+    public func save(_ snapshot: LocalSessionSnapshot, now: Date = Date()) throws -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        guard UUID(uuidString: snapshot.sessionID) != nil else {
+            throw LocalSessionSnapshotError.invalidSessionID
+        }
+        try ensureDirectoryLocked()
+
+        var limited = snapshot
+        if limited.journal.count > currentLimits.perSessionBytes {
+            limited.journal = limited.journal.suffix(currentLimits.perSessionBytes)
+            limited.journalTruncated = true
+        }
+
+        let metadata = Metadata(
+            version: Self.metadataVersion,
+            sessionID: limited.sessionID,
+            title: limited.title,
+            cwd: limited.cwd,
+            shell: limited.shell,
+            arguments: limited.arguments,
+            profileID: limited.profileID,
+            runnerID: limited.runnerID,
+            runnerName: limited.runnerName,
+            createdAt: limited.createdAt,
+            exitAt: limited.exitAt,
+            exitCode: limited.exitCode,
+            exitSignal: limited.exitSignal,
+            cols: limited.cols,
+            rows: limited.rows,
+            journalBytes: limited.journal.count,
+            journalTruncated: limited.journalTruncated,
+        )
+        let metadataData = try JSONEncoder().encode(metadata)
+        let dataURL = binaryURL(for: limited.sessionID)
+        let metaURL = metadataURL(for: limited.sessionID)
+        try limited.journal.write(to: dataURL, options: .atomic)
+        try metadataData.write(to: metaURL, options: .atomic)
+        setPermissionsLocked(dataURL)
+        setPermissionsLocked(metaURL)
+        return try pruneLocked(now: now)
+    }
+
+    public func loadAll(now: Date = Date()) throws -> [LocalSessionSnapshot] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard fileManager.fileExists(atPath: directoryURL.path) else {
+            return []
+        }
+        _ = try pruneLocked(now: now)
+        let entries = try entriesLocked()
+        var snapshots: [LocalSessionSnapshot] = []
+        for entry in entries {
+            guard let data = try? Data(contentsOf: entry.dataURL) else {
+                removePairLocked(entry)
+                continue
+            }
+            var metadata = entry.metadata
+            var journal = data
+            if journal.count > currentLimits.perSessionBytes {
+                journal = journal.suffix(currentLimits.perSessionBytes)
+                metadata.journalTruncated = true
+            }
+            snapshots.append(LocalSessionSnapshot(
+                sessionID: metadata.sessionID,
+                title: metadata.title,
+                cwd: metadata.cwd,
+                shell: metadata.shell,
+                arguments: metadata.arguments,
+                profileID: metadata.profileID,
+                runnerID: metadata.runnerID,
+                runnerName: metadata.runnerName,
+                createdAt: metadata.createdAt,
+                exitAt: metadata.exitAt,
+                exitCode: metadata.exitCode,
+                exitSignal: metadata.exitSignal,
+                cols: metadata.cols,
+                rows: metadata.rows,
+                journal: journal,
+                journalTruncated: metadata.journalTruncated,
+            ))
+        }
+        return snapshots.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    public func remove(sessionID: String) throws {
+        guard UUID(uuidString: sessionID) != nil else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        try removeFilesLocked(sessionID: sessionID)
+    }
+
+    // MARK: - File management
+
+    private func ensureDirectoryLocked() throws {
+        if !fileManager.fileExists(atPath: directoryURL.path) {
+            try fileManager.createDirectory(
+                at: directoryURL,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700],
+            )
+        }
+        try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directoryURL.path)
+    }
+
+    private func setPermissionsLocked(_ url: URL) {
+        try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    private func binaryURL(for sessionID: String) -> URL {
+        directoryURL.appendingPathComponent("\(sessionID).bin")
+    }
+
+    private func metadataURL(for sessionID: String) -> URL {
+        directoryURL.appendingPathComponent("\(sessionID).json")
+    }
+
+    private func removePairLocked(_ entry: Entry) {
+        try? fileManager.removeItem(at: entry.dataURL)
+        try? fileManager.removeItem(at: entry.metaURL)
+    }
+
+    private func removeFilesLocked(sessionID: String) throws {
+        let dataURL = binaryURL(for: sessionID)
+        let metaURL = metadataURL(for: sessionID)
+        if fileManager.fileExists(atPath: dataURL.path) {
+            try fileManager.removeItem(at: dataURL)
+        }
+        if fileManager.fileExists(atPath: metaURL.path) {
+            try fileManager.removeItem(at: metaURL)
+        }
+    }
+
+    private struct Entry {
+        let sessionID: String
+        let metadata: Metadata
+        let dataURL: URL
+        let metaURL: URL
+        let dataBytes: Int
+    }
+
+    private func entriesLocked() throws -> [Entry] {
+        guard let names = try? fileManager.contentsOfDirectory(atPath: directoryURL.path) else {
+            return []
+        }
+        var entries: [Entry] = []
+        var knownBinaryNames = Set<String>()
+        for name in names {
+            guard name.hasSuffix(".json") else { continue }
+            let sessionID = String(name.dropLast(".json".count))
+            guard UUID(uuidString: sessionID) != nil else { continue }
+            let metaURL = metadataURL(for: sessionID)
+            let dataURL = binaryURL(for: sessionID)
+            guard let metaData = try? Data(contentsOf: metaURL),
+                  let metadata = try? JSONDecoder().decode(Metadata.self, from: metaData),
+                  metadata.version == Self.metadataVersion,
+                  metadata.sessionID == sessionID,
+                  fileManager.fileExists(atPath: dataURL.path),
+                  let size = try? dataURL.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            else {
+                // A corrupt or incomplete pair is not restorable. Remove it so
+                // it cannot occupy the quota forever.
+                try? fileManager.removeItem(at: metaURL)
+                try? fileManager.removeItem(at: dataURL)
+                continue
+            }
+            knownBinaryNames.insert("\(sessionID).bin")
+            entries.append(Entry(
+                sessionID: sessionID,
+                metadata: metadata,
+                dataURL: dataURL,
+                metaURL: metaURL,
+                dataBytes: size ?? 0,
+            ))
+        }
+        // Orphan payloads without metadata are never listed.
+        for name in names where name.hasSuffix(".bin") && !knownBinaryNames.contains(name) {
+            try? fileManager.removeItem(at: directoryURL.appendingPathComponent(name))
+        }
+        return entries
+    }
+
+    private func pruneLocked(now: Date) throws -> Set<String> {
+        guard fileManager.fileExists(atPath: directoryURL.path) else {
+            return []
+        }
+        var entries = try entriesLocked()
+        var removed = Set<String>()
+
+        let cutoff = now.addingTimeInterval(-currentLimits.retentionInterval)
+        let expired = entries.filter { $0.metadata.exitAt < cutoff }
+        for entry in expired {
+            try? removeFilesLocked(sessionID: entry.sessionID)
+            removed.insert(entry.sessionID)
+        }
+        entries.removeAll { $0.metadata.exitAt < cutoff }
+
+        entries.sort { $0.metadata.exitAt < $1.metadata.exitAt }
+        var total = entries.reduce(0) { $0 + $1.dataBytes }
+        var index = 0
+        while total > currentLimits.totalBytes, index < entries.count {
+            let entry = entries[index]
+            try? removeFilesLocked(sessionID: entry.sessionID)
+            removed.insert(entry.sessionID)
+            total -= entry.dataBytes
+            index += 1
+        }
+        return removed
+    }
+
+    private struct Metadata: Codable {
+        let version: Int
+        let sessionID: String
+        let title: String
+        let cwd: String
+        let shell: String
+        let arguments: [String]
+        let profileID: String?
+        let runnerID: String?
+        let runnerName: String?
+        let createdAt: Date
+        let exitAt: Date
+        let exitCode: Int32?
+        let exitSignal: Int32?
+        let cols: Int
+        let rows: Int
+        let journalBytes: Int
+        var journalTruncated: Bool
+    }
+}

@@ -331,7 +331,7 @@ public struct AthenalUIState: Codable, Sendable, Equatable {
     public var remoteSessions: [String: AthenalRemoteSessionRecord]
 
     public init(
-        version: Int = 5,
+        version: Int = 6,
         workspaces: [AthenalWorkspace] = [],
         selectedWorkspaceID: UUID? = nil,
         profiles: [AthenalProfile] = [],
@@ -395,8 +395,8 @@ public struct AthenalWorkspaceStore: Sendable {
         }
         let data = try Data(contentsOf: fileURL)
         var state = try JSONDecoder().decode(AthenalUIState.self, from: data)
-        if state.version < 5 {
-            state.version = 5
+        if state.version < 6 {
+            state.version = 6
         }
         return state
     }
