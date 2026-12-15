@@ -5,7 +5,7 @@ final class TitlebarTabView: NSView {
     let tabID: UUID
     var title: String {
         didSet {
-            setAccessibilityLabel("Tab: \(title)")
+            setAccessibilityLabel(L10n.fmt("Tab: %@", title))
             needsDisplay = true
         }
     }
@@ -27,7 +27,7 @@ final class TitlebarTabView: NSView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("Tab: \(title)")
+        setAccessibilityLabel(L10n.fmt("Tab: %@", title))
     }
 
     @available(*, unavailable)
@@ -142,13 +142,13 @@ final class TitlebarView: NSView {
 
     private let toggleButton = athenalSymbolButton(
         symbol: "sidebar.left",
-        accessibilityLabel: "Toggle sidebar",
+        accessibilityLabel: L10n.tr("Toggle sidebar"),
         target: nil,
         action: #selector(TitlebarView.toggleSidebarPressed),
     )
     private let newSessionButton = athenalSymbolButton(
         symbol: "plus",
-        accessibilityLabel: "New session",
+        accessibilityLabel: L10n.tr("New session"),
         target: nil,
         action: #selector(TitlebarView.newSessionPressed),
     )
@@ -183,7 +183,7 @@ final class TitlebarView: NSView {
         addSubview(slashLabel)
         addSubview(workspaceLabel)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Athenal window")
+        setAccessibilityLabel(L10n.tr("Athenal window"))
     }
 
     @available(*, unavailable)

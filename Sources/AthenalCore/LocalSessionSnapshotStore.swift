@@ -62,7 +62,7 @@ public enum LocalSessionSnapshotError: Error, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidSessionID: "A snapshot requires a UUID session id."
+        case .invalidSessionID: AthenalL10n.tr("A snapshot requires a UUID session id.")
         }
     }
 }

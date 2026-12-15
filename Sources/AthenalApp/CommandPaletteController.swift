@@ -55,7 +55,7 @@ private final class PaletteItemCell: NSTableCellView {
         if titleText != title || detailText != detail {
             titleText = title
             detailText = detail
-            setAccessibilityLabel(detail.isEmpty ? title : "\(title), \(detail)")
+            setAccessibilityLabel(detail.isEmpty ? title : L10n.fmt("%@, %@", title, detail))
         }
         if isSelectedRow != isSelected {
             isSelectedRow = isSelected
@@ -126,14 +126,14 @@ final class CommandPaletteController: NSWindowController, NSWindowDelegate,
     private let tableView = PaletteTableView()
     private let scrollView = NSScrollView()
     private let emptyLabel = PassthroughLabel(
-        text: "No matches",
+        text: L10n.tr("No matches"),
         font: AthenalFont.serif(size: 13),
         color: AthenalColor.textSecondary,
         alignment: .center,
     )
     private let footerHairline = HairlineView()
     private let footerLabel = PassthroughLabel(
-        text: "↑↓ Navigate    ↩ Open    ⎋ Close",
+        text: L10n.tr("↑↓ Navigate    ↩ Open    ⎋ Close"),
         font: AthenalFont.mono(size: 10),
         color: AthenalColor.muted,
         alignment: .right,
@@ -175,7 +175,7 @@ final class CommandPaletteController: NSWindowController, NSWindowDelegate,
         searchField.delegate = self
         searchField.usesSingleLineMode = true
         searchField.cell?.truncatesLastVisibleLine = true
-        searchField.setAccessibilityLabel("Search")
+        searchField.setAccessibilityLabel(L10n.tr("Search"))
         searchField.frame = NSRect(x: 16, y: 10, width: 528, height: 28)
 
         searchHairline.frame = NSRect(x: 0, y: 46, width: 560, height: 1)

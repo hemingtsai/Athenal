@@ -32,7 +32,7 @@ public struct AthenalKeyCombo: Codable, Sendable, Hashable {
     }
 
     public var display: String {
-        guard !isUnbound else { return "Unbound" }
+        guard !isUnbound else { return AthenalL10n.tr("Unbound") }
         let ordered = AthenalModifier.allCases.filter { modifiers.contains($0) }
         let keyLabel: String
         switch key {
@@ -42,7 +42,7 @@ public struct AthenalKeyCombo: Codable, Sendable, Hashable {
         case "down": keyLabel = "↓"
         case "return": keyLabel = "↩"
         case "tab": keyLabel = "⇥"
-        case "space": keyLabel = "Space"
+        case "space": keyLabel = AthenalL10n.tr("Space")
         case "escape": keyLabel = "⎋"
         case "delete": keyLabel = "⌫"
         case "forwardDelete": keyLabel = "⌦"
@@ -100,33 +100,33 @@ public struct AthenalCommandDefinition: Sendable {
 
 public enum AthenalCommands {
     public static let all: [AthenalCommandDefinition] = [
-        .init(id: .newSession, title: "New Session", group: "Session", defaultCombo: .init(key: "t", modifiers: [.command])),
-        .init(id: .newSessionWithProfile, title: "New Session with Profile…", group: "Session", defaultCombo: .init(key: "t", modifiers: [.command, .shift])),
-        .init(id: .newSessionWithRunner, title: "New Session with Runner…", group: "Session", defaultCombo: .unbound),
-        .init(id: .newWorkspace, title: "New Workspace…", group: "Session", defaultCombo: .init(key: "n", modifiers: [.command, .shift])),
-        .init(id: .closeView, title: "Close View", group: "Session", defaultCombo: .init(key: "w", modifiers: [.command])),
-        .init(id: .closeTab, title: "Close Tab", group: "Session", defaultCombo: .init(key: "w", modifiers: [.command, .option])),
-        .init(id: .endSession, title: "End Session…", group: "Session", defaultCombo: .unbound),
-        .init(id: .reconnectSession, title: "Reconnect Session", group: "Session", defaultCombo: .unbound),
-        .init(id: .toggleSidebar, title: "Toggle Sidebar", group: "Layout", defaultCombo: .init(key: "b", modifiers: [.command])),
-        .init(id: .splitRight, title: "Split Right", group: "Layout", defaultCombo: .init(key: "d", modifiers: [.command])),
-        .init(id: .splitDown, title: "Split Down", group: "Layout", defaultCombo: .init(key: "d", modifiers: [.command, .shift])),
-        .init(id: .mirrorRight, title: "Mirror Pane Right", group: "Layout", defaultCombo: .init(key: "d", modifiers: [.command, .option])),
-        .init(id: .mirrorDown, title: "Mirror Pane Down", group: "Layout", defaultCombo: .init(key: "d", modifiers: [.command, .option, .shift])),
-        .init(id: .focusLeft, title: "Focus Pane Left", group: "Navigate", defaultCombo: .init(key: "left", modifiers: [.command, .option])),
-        .init(id: .focusRight, title: "Focus Pane Right", group: "Navigate", defaultCombo: .init(key: "right", modifiers: [.command, .option])),
-        .init(id: .focusUp, title: "Focus Pane Up", group: "Navigate", defaultCombo: .init(key: "up", modifiers: [.command, .option])),
-        .init(id: .focusDown, title: "Focus Pane Down", group: "Navigate", defaultCombo: .init(key: "down", modifiers: [.command, .option])),
-        .init(id: .commandPalette, title: "Command Palette", group: "Navigate", defaultCombo: .init(key: "p", modifiers: [.command, .shift])),
-        .init(id: .quickOpen, title: "Quick Open", group: "Navigate", defaultCombo: .init(key: "p", modifiers: [.command])),
-        .init(id: .showSettings, title: "Settings…", group: "Application", defaultCombo: .init(key: ",", modifiers: [.command])),
+        .init(id: .newSession, title: AthenalL10n.tr("New Session"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "t", modifiers: [.command])),
+        .init(id: .newSessionWithProfile, title: AthenalL10n.tr("New Session with Profile…"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "t", modifiers: [.command, .shift])),
+        .init(id: .newSessionWithRunner, title: AthenalL10n.tr("New Session with Runner…"), group: AthenalL10n.tr("Session"), defaultCombo: .unbound),
+        .init(id: .newWorkspace, title: AthenalL10n.tr("New Workspace…"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "n", modifiers: [.command, .shift])),
+        .init(id: .closeView, title: AthenalL10n.tr("Close View"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "w", modifiers: [.command])),
+        .init(id: .closeTab, title: AthenalL10n.tr("Close Tab"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "w", modifiers: [.command, .option])),
+        .init(id: .endSession, title: AthenalL10n.tr("End Session…"), group: AthenalL10n.tr("Session"), defaultCombo: .unbound),
+        .init(id: .reconnectSession, title: AthenalL10n.tr("Reconnect Session"), group: AthenalL10n.tr("Session"), defaultCombo: .unbound),
+        .init(id: .toggleSidebar, title: AthenalL10n.tr("Toggle Sidebar"), group: AthenalL10n.tr("Layout"), defaultCombo: .init(key: "b", modifiers: [.command])),
+        .init(id: .splitRight, title: AthenalL10n.tr("Split Right"), group: AthenalL10n.tr("Layout"), defaultCombo: .init(key: "d", modifiers: [.command])),
+        .init(id: .splitDown, title: AthenalL10n.tr("Split Down"), group: AthenalL10n.tr("Layout"), defaultCombo: .init(key: "d", modifiers: [.command, .shift])),
+        .init(id: .mirrorRight, title: AthenalL10n.tr("Mirror Pane Right"), group: AthenalL10n.tr("Layout"), defaultCombo: .init(key: "d", modifiers: [.command, .option])),
+        .init(id: .mirrorDown, title: AthenalL10n.tr("Mirror Pane Down"), group: AthenalL10n.tr("Layout"), defaultCombo: .init(key: "d", modifiers: [.command, .option, .shift])),
+        .init(id: .focusLeft, title: AthenalL10n.tr("Focus Pane Left"), group: AthenalL10n.tr("Navigate"), defaultCombo: .init(key: "left", modifiers: [.command, .option])),
+        .init(id: .focusRight, title: AthenalL10n.tr("Focus Pane Right"), group: AthenalL10n.tr("Navigate"), defaultCombo: .init(key: "right", modifiers: [.command, .option])),
+        .init(id: .focusUp, title: AthenalL10n.tr("Focus Pane Up"), group: AthenalL10n.tr("Navigate"), defaultCombo: .init(key: "up", modifiers: [.command, .option])),
+        .init(id: .focusDown, title: AthenalL10n.tr("Focus Pane Down"), group: AthenalL10n.tr("Navigate"), defaultCombo: .init(key: "down", modifiers: [.command, .option])),
+        .init(id: .commandPalette, title: AthenalL10n.tr("Command Palette"), group: AthenalL10n.tr("Navigate"), defaultCombo: .init(key: "p", modifiers: [.command, .shift])),
+        .init(id: .quickOpen, title: AthenalL10n.tr("Quick Open"), group: AthenalL10n.tr("Navigate"), defaultCombo: .init(key: "p", modifiers: [.command])),
+        .init(id: .showSettings, title: AthenalL10n.tr("Settings…"), group: AthenalL10n.tr("Application"), defaultCombo: .init(key: ",", modifiers: [.command])),
     ]
 
     public static func definition(for id: AthenalCommandID) -> AthenalCommandDefinition {
         all.first { $0.id == id } ?? AthenalCommandDefinition(
             id: id,
             title: id.rawValue,
-            group: "Application",
+            group: AthenalL10n.tr("Application"),
             defaultCombo: .unbound,
         )
     }

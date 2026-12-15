@@ -66,9 +66,22 @@ a full quit; ended local Sessions keep a final-screen snapshot with configurable
 retention. The tray Quit flow asks separately whether remote tmux sessions
 should be kept or ended, and remote splits inherit the focused remote working
 directory. Noto Serif SC and IBM Plex Mono are bundled for the interface,
-identifiers and terminal, with a custom icon and terminal palette. Workspace
-state is owned by the Daemon. The remaining 1.0 work is tracked in the
-milestones of this repository.
+identifiers and terminal, with a custom icon and terminal palette. The
+interface, settings, dialogs, Daemon menus, and terminal notifications are
+available in English and Simplified Chinese. Workspace state is owned by the
+Daemon. The remaining 1.0 work is tracked in the milestones of this repository.
+
+## Development checks
+
+Run the package tests and the localization gate before proposing a change:
+
+```sh
+swift test
+python3 scripts/check-localization.py
+```
+
+The localization gate checks that every key used in source has both English and
+Simplified Chinese strings and that format specifiers match across languages.
 
 ## License
 

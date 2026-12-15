@@ -5,19 +5,19 @@ final class EmptyStateView: NSView {
     var onNewSession: (() -> Void)?
 
     private let titleLabel = PassthroughLabel(
-        text: "No open views",
+        text: L10n.tr("No open views"),
         font: AthenalFont.serif(size: 18, weight: .medium),
         color: AthenalColor.text,
         alignment: .center,
     )
     private let messageLabel = PassthroughLabel(
-        text: "Open a session from the sidebar or create a new one.",
+        text: L10n.tr("Open a session from the sidebar or create a new one."),
         font: AthenalFont.serif(size: 13),
         color: AthenalColor.muted,
         alignment: .center,
     )
     private lazy var newSessionButton = athenalTextButton(
-        title: "New Session",
+        title: L10n.tr("New Session"),
         font: AthenalFont.serif(size: 14, weight: .medium),
         color: AthenalColor.text,
         target: self,

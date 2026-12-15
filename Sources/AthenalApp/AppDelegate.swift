@@ -127,9 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func presentStartupFailure(_ error: Error) {
         let alert = NSAlert()
         alert.alertStyle = .critical
-        alert.messageText = "Athenal could not start."
+        alert.messageText = L10n.tr("Athenal could not start.")
         alert.informativeText = error.localizedDescription
-        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: L10n.tr("Quit"))
         alert.runModal()
         NSApp.terminate(nil)
     }

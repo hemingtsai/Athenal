@@ -103,7 +103,7 @@ final class SettingsNavRowView: NSView {
 final class SettingsRootView: FlippedView {
     let headerBackground = AthenalBackgroundView()
     let headerLabel = PassthroughLabel(
-        text: "Settings",
+        text: L10n.tr("Settings"),
         font: AthenalFont.serif(size: 16, weight: .semibold),
         color: AthenalColor.text,
     )
@@ -175,10 +175,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         var title: String {
             switch self {
-            case .general: "General"
-            case .profiles: "Profiles"
-            case .runners: "Runners"
-            case .keybindings: "Keybindings"
+            case .general: L10n.tr("General")
+            case .profiles: L10n.tr("Profiles")
+            case .runners: L10n.tr("Runners")
+            case .keybindings: L10n.tr("Keybindings")
             }
         }
     }
@@ -203,7 +203,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         )
         super.init(window: window)
 
-        window.title = "Settings"
+        window.title = L10n.tr("Settings")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none

@@ -44,7 +44,7 @@ final class KeybindingRowView: NSView {
     }
 
     private var accessibilityText: String {
-        isRecording ? "\(title): recording" : "\(title): \(comboText)"
+        isRecording ? L10n.fmt("%@: recording", title) : L10n.fmt("%@: %@", title, comboText)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -134,12 +134,12 @@ final class KeybindingsSettingsView: FlippedView {
     private var keyMonitor: Any?
 
     private let titleLabel = PassthroughLabel(
-        text: "Keybindings",
+        text: L10n.tr("Keybindings"),
         font: AthenalFont.serif(size: 22, weight: .semibold),
         color: AthenalColor.text,
     )
     private let subtitleLabel = PassthroughLabel(
-        text: "Click a command to record. Escape cancels; Delete clears.",
+        text: L10n.tr("Click a command to record. Escape cancels; Delete clears."),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
@@ -152,14 +152,14 @@ final class KeybindingsSettingsView: FlippedView {
         color: AthenalColor.muted,
     )
     private let restoreDefaultsButton = athenalTextButton(
-        title: "Restore Defaults",
+        title: L10n.tr("Restore Defaults"),
         font: AthenalFont.serif(size: 12, weight: .medium),
         color: AthenalColor.textSecondary,
         target: nil,
         action: #selector(KeybindingsSettingsView.restoreDefaults),
     )
 
-    private let defaultMessage = "Changes save automatically. Shortcuts use ⌘, ⌥, or ⌃."
+    private let defaultMessage = L10n.tr("Changes save automatically. Shortcuts use ⌘, ⌥, or ⌃.")
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -223,7 +223,7 @@ final class KeybindingsSettingsView: FlippedView {
             guard let row = rowViews[definition.id] else { continue }
             row.isRecording = definition.id == recordingCommandID
             row.comboText = row.isRecording
-                ? "Press a shortcut…"
+                ? L10n.tr("Press a shortcut…")
                 : AthenalCommands.binding(for: definition.id, in: settings).display
         }
     }
@@ -238,7 +238,7 @@ final class KeybindingsSettingsView: FlippedView {
             window?.makeFirstResponder(row)
             row.scrollToVisible(row.bounds)
         }
-        setMessage("Press a shortcut for \(AthenalCommands.definition(for: commandID).title).", isError: false)
+        setMessage(L10n.fmt("Press a shortcut for %@.", AthenalCommands.definition(for: commandID).title), isError: false)
     }
 
     private func installKeyMonitor() {
@@ -277,11 +277,11 @@ final class KeybindingsSettingsView: FlippedView {
         }
 
         guard let key = normalizedKey(from: event) else {
-            setMessage("That key can't be used for a shortcut.", isError: true)
+            setMessage(L10n.tr("That key can't be used for a shortcut."), isError: true)
             return true
         }
         guard flags.contains(.command) || flags.contains(.option) || flags.contains(.control) else {
-            setMessage("Include Command, Option, or Control in the shortcut.", isError: true)
+            setMessage(L10n.tr("Include Command, Option, or Control in the shortcut."), isError: true)
             return true
         }
 
@@ -294,7 +294,7 @@ final class KeybindingsSettingsView: FlippedView {
 
         let currentSettings = AthenalSettings(keybindings: bindings)
         if let conflict = AthenalCommands.command(for: combo, in: currentSettings, excluding: commandID) {
-            setMessage("Shortcut already used by \(AthenalCommands.definition(for: conflict).title).", isError: true)
+            setMessage(L10n.fmt("Shortcut already used by %@.", AthenalCommands.definition(for: conflict).title), isError: true)
             return true
         }
         updateBinding(combo, for: commandID)
@@ -347,7 +347,7 @@ final class KeybindingsSettingsView: FlippedView {
     @objc private func restoreDefaults() {
         cancelRecording(message: nil)
         if bindings.isEmpty {
-            setMessage("Already using the default shortcuts.", isError: false)
+            setMessage(L10n.tr("Already using the default shortcuts."), isError: false)
             return
         }
         bindings = onApply?([:]) ?? [:]

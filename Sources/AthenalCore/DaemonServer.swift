@@ -128,7 +128,7 @@ public final class DaemonServer: @unchecked Sendable {
             }
         case DaemonOperation.saveState:
             guard let state = request.state else {
-                return DaemonReply(id: request.id, ok: false, error: "saveState requires a state document")
+                return DaemonReply(id: request.id, ok: false, error: AthenalL10n.tr("saveState requires a state document"))
             }
             do {
                 try service.save(state)
@@ -140,7 +140,7 @@ public final class DaemonServer: @unchecked Sendable {
             onUnreadCountChange?(max(0, request.unreadCount ?? 0))
             return DaemonReply(id: request.id, ok: true)
         default:
-            return DaemonReply(id: request.id, ok: false, error: "Unknown daemon operation: \(request.op)")
+            return DaemonReply(id: request.id, ok: false, error: AthenalL10n.fmt("Unknown daemon operation: %@", request.op))
         }
     }
 }

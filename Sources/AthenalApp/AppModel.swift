@@ -118,16 +118,16 @@ final class AppModel {
     }
 
     func title(forSession id: String) -> String {
-        sessions[id]?.title ?? "Session"
+        sessions[id]?.title ?? L10n.tr("Session")
     }
 
     func title(forPane pane: AthenalPane) -> String {
-        sessions[pane.sessionID]?.title ?? "Session"
+        sessions[pane.sessionID]?.title ?? L10n.tr("Session")
     }
 
     func title(forTab tab: AthenalTab) -> String {
         guard let pane = tab.panes.first(where: { $0.id == tab.focusedPaneID }) ?? tab.panes.first else {
-            return "Empty"
+            return L10n.tr("Empty")
         }
         return title(forPane: pane)
     }
@@ -140,7 +140,7 @@ final class AppModel {
 
     private func bootstrap(hadSavedState: Bool) async throws {
         if state.workspaces.isEmpty {
-            let workspace = AthenalWorkspace(name: "General", sortOrder: 0)
+            let workspace = AthenalWorkspace(name: L10n.tr("General"), sortOrder: 0)
             state.workspaces = [workspace]
             state.selectedWorkspaceID = workspace.id
         }
@@ -237,10 +237,10 @@ final class AppModel {
         host.onDisconnect = { [weak self] error in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let message = error?.localizedDescription ?? "The Session Host stopped accepting commands."
+                let message = error?.localizedDescription ?? L10n.tr("The Session Host stopped accepting commands.")
                 self.unreadSessionIDs.removeAll()
                 self.publishUnreadCount()
-                self.onError?("Session Host disconnected: \(message)")
+                self.onError?(L10n.fmt("Session Host disconnected: %@", message))
             }
         }
     }
@@ -734,7 +734,10 @@ final class AppModel {
     }
 
     func runnerDisplayName(forSession sessionID: String) -> String {
-        guard let summary = sessions[sessionID] else { return "Local" }
+        guard let summary = sessions[sessionID] else { return L10n.tr("Local") }
+        if summary.sshTarget == nil {
+            return L10n.tr("Local")
+        }
         if let name = summary.runnerName, !name.isEmpty {
             return name
         }
@@ -746,7 +749,7 @@ final class AppModel {
         if let target = summary.sshTarget, !target.isEmpty {
             return target
         }
-        return "Local"
+        return L10n.tr("Local")
     }
 
     func isRemoteSession(_ sessionID: String) -> Bool {
@@ -850,7 +853,7 @@ final class AppModel {
             } catch {
                 self.isSaving = false
                 self.needsSave = false
-                self.onError?("Could not save workspace state: \(error.localizedDescription)")
+                self.onError?(L10n.fmt("Could not save workspace state: %@", error.localizedDescription))
             }
         }
     }
@@ -869,11 +872,11 @@ private enum AppModelError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .runnerNeedsSSHTarget(name):
-            "Runner “\(name)” has no SSH target. Add one in Settings > Runners."
+            L10n.fmt("Runner “%@” has no SSH target. Add one in Settings > Runners.", name)
         case .sessionNotFound:
-            "That session no longer exists."
+            L10n.tr("That session no longer exists.")
         case .notReconnectable:
-            "Only disconnected remote sessions can be reconnected."
+            L10n.tr("Only disconnected remote sessions can be reconnected.")
         }
     }
 }

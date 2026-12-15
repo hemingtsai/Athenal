@@ -150,11 +150,25 @@ Host's bounded replay journal and ended local Sessions persist a final-screen
 snapshot. A binary terminal snapshot format for exact mirror resynchronisation
 and long-session retention remains ahead.
 
-Still ahead before 1.0: localisation, CI, an ad-hoc-signed DMG release package,
-accessibility review, performance checks, and final installation/cleanup. A
-Host-side terminal snapshot format with
-per-view backpressure for exact mirror resynchronisation and periodic snapshots
-for crash recovery remain post-1.0 refinements.
+Still ahead before 1.0: CI, an ad-hoc-signed DMG release package, accessibility
+review, performance checks, and final installation/cleanup. A Host-side terminal
+snapshot format with per-view backpressure for exact mirror resynchronisation
+and periodic snapshots for crash recovery remain post-1.0 refinements.
+
+## Localization
+
+The GUI, Daemon, and Session Host share one English/Simplified Chinese resource
+bundle in `AthenalCore`. English copy is the source and the key; translations
+live in `en.lproj/Localizable.strings` and `zh-Hans.lproj/Localizable.strings`.
+Command titles and groups, Settings pages, dialogs, error descriptions, Daemon
+menu items, menu-bar status text, and command-completion notifications all use
+the same helper.
+
+The resource bundle is copied into both `Athenal.app` and the `Athenal Daemon`
+helper. Helper executables locate the bundle from their executable path, and a
+missing bundle falls back to the English key rather than aborting startup.
+`scripts/check-localization.py` is the release gate for key coverage and format
+specifier compatibility between languages.
 
 ## Repository and release
 

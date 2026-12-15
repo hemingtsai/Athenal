@@ -26,7 +26,7 @@ final class RemoteSessionLaunchTests: XCTestCase {
 
     func testAttachOnlyDoesNotCreateANewRemoteSession() {
         let command = RemoteSessionLaunch.remoteCommand(sessionID: "session-id", attachOnly: true)
-        XCTAssertTrue(command.contains("no longer running"))
+        XCTAssertTrue(command.contains(AthenalL10n.tr("Athenal: the remote tmux session is no longer running.")))
         XCTAssertFalse(command.contains("new-session"))
     }
 

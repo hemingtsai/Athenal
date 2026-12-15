@@ -10,17 +10,17 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
     private var isUpdatingUI = false
 
     private let titleLabel = PassthroughLabel(
-        text: "Profiles",
+        text: L10n.tr("Profiles"),
         font: AthenalFont.serif(size: 22, weight: .semibold),
         color: AthenalColor.text,
     )
     private let subtitleLabel = PassthroughLabel(
-        text: "Local launch configurations. Splits inherit the focused pane's profile.",
+        text: L10n.tr("Local launch configurations. Splits inherit the focused pane's profile."),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let profileLabel = PassthroughLabel(
-        text: "Profile",
+        text: L10n.tr("Profile"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
@@ -29,32 +29,32 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
     private let removeButton: NSButton
 
     private let nameLabel = PassthroughLabel(
-        text: "Name",
+        text: L10n.tr("Name"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let shellLabel = PassthroughLabel(
-        text: "Shell",
+        text: L10n.tr("Shell"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let argumentsLabel = PassthroughLabel(
-        text: "Arguments",
+        text: L10n.tr("Arguments"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let workingDirectoryLabel = PassthroughLabel(
-        text: "Working directory",
+        text: L10n.tr("Working directory"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let environmentLabel = PassthroughLabel(
-        text: "Environment",
+        text: L10n.tr("Environment"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let startupLabel = PassthroughLabel(
-        text: "Startup command",
+        text: L10n.tr("Startup command"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
@@ -69,11 +69,11 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
     private let argumentsField = AthenalLineTextField(frame: .zero)
     private let workingDirectoryField = AthenalLineTextField(frame: .zero)
     private let startupField = AthenalLineTextField(frame: .zero)
-    private let defaultCheckbox = AthenalCheckbox(title: "Default profile", isOn: false)
+    private let defaultCheckbox = AthenalCheckbox(title: L10n.tr("Default profile"), isOn: false)
     private let environmentScrollView = NSScrollView()
     private let environmentTextView = NSTextView()
 
-    private let defaultMessage = "Changes save automatically. Only new local sessions use profiles."
+    private let defaultMessage = L10n.tr("Changes save automatically. Only new local sessions use profiles.")
 
     override init(frame frameRect: NSRect) {
         addButton = athenalTextButton(
@@ -94,22 +94,22 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
 
         addButton.target = self
         removeButton.target = self
-        addButton.toolTip = "Add profile"
-        removeButton.toolTip = "Remove profile"
-        addButton.setAccessibilityLabel("Add profile")
-        removeButton.setAccessibilityLabel("Remove profile")
+        addButton.toolTip = L10n.tr("Add profile")
+        removeButton.toolTip = L10n.tr("Remove profile")
+        addButton.setAccessibilityLabel(L10n.tr("Add profile"))
+        removeButton.setAccessibilityLabel(L10n.tr("Remove profile"))
 
         profilePopup.target = self
         profilePopup.action = #selector(profileSelectionChanged(_:))
         profilePopup.font = AthenalFont.serif(size: 12)
-        profilePopup.setAccessibilityLabel("Profile")
+        profilePopup.setAccessibilityLabel(L10n.tr("Profile"))
 
         nameField.font = AthenalFont.serif(size: 13)
-        nameField.placeholderString = "Profile name"
-        shellField.placeholderString = "Leave empty for the login shell"
+        nameField.placeholderString = L10n.tr("Profile name")
+        shellField.placeholderString = L10n.tr("Leave empty for the login shell")
         argumentsField.placeholderString = "-l"
-        workingDirectoryField.placeholderString = "Leave empty for $HOME"
-        startupField.placeholderString = "Optional command to run at start"
+        workingDirectoryField.placeholderString = L10n.tr("Leave empty for $HOME")
+        startupField.placeholderString = L10n.tr("Optional command to run at start")
 
         for field in [nameField, shellField, argumentsField, workingDirectoryField, startupField] {
             field.delegate = self
@@ -149,7 +149,7 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
         environmentScrollView.drawsBackground = true
         environmentScrollView.backgroundColor = AthenalColor.surfaceMuted
         environmentScrollView.documentView = environmentTextView
-        environmentScrollView.toolTip = "One KEY=VALUE per line. Lines starting with # are ignored."
+        environmentScrollView.toolTip = L10n.tr("One KEY=VALUE per line. Lines starting with # are ignored.")
 
         defaultCheckbox.onChange = { [weak self] _ in
             self?.defaultCheckboxChanged()
@@ -247,7 +247,7 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
         profilePopup.removeAllItems()
         for profile in profiles {
             let title = profile.isDefault && profile.name.lowercased() != "default"
-                ? "\(profile.name) (Default)"
+                ? L10n.fmt("%@ (Default)", profile.name)
                 : profile.name
             profilePopup.addItem(withTitle: title)
             profilePopup.lastItem?.representedObject = profile.id.uuidString
@@ -343,7 +343,7 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
         } else if !profiles.contains(where: { $0.id != profile.id && $0.isDefault }) {
             if profiles.count == 1 {
                 defaultCheckbox.isOn = true
-                setMessage("One profile must be the default.", isError: true)
+                setMessage(L10n.tr("One profile must be the default."), isError: true)
                 return false
             }
             if let otherIndex = profiles.indices.first(where: { profiles[$0].id != profile.id }) {
@@ -373,7 +373,7 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
     private func readProfileFields(from base: AthenalProfile) throws -> AthenalProfile {
         let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
-            throw ProfileValidationError.message("Profile name cannot be empty.")
+            throw ProfileValidationError.message(L10n.tr("Profile name cannot be empty."))
         }
         let shell = shellField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let arguments = try Self.parseArguments(argumentsField.stringValue)
@@ -386,7 +386,7 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
             guard FileManager.default.fileExists(atPath: expanded, isDirectory: &isDirectory),
                   isDirectory.boolValue
             else {
-                throw ProfileValidationError.message("Working directory does not exist.")
+                throw ProfileValidationError.message(L10n.tr("Working directory does not exist."))
             }
         }
         let startup = startupField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -415,10 +415,10 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
     @objc private func addProfile() {
         guard commitCurrentFields() else { return }
         var ordinal = profiles.count + 1
-        var name = "Profile \(ordinal)"
+        var name = L10n.fmt("Profile %d", ordinal)
         while profiles.contains(where: { $0.name == name }) {
             ordinal += 1
-            name = "Profile \(ordinal)"
+            name = L10n.fmt("Profile %d", ordinal)
         }
         let profile = AthenalProfile(name: name, arguments: ["-l"])
         profiles.append(profile)
@@ -433,7 +433,7 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
 
     @objc private func removeProfile() {
         guard profiles.count > 1 else {
-            setMessage("At least one profile is required.", isError: true)
+            setMessage(L10n.tr("At least one profile is required."), isError: true)
             return
         }
         guard let id = selectedProfileID,
@@ -533,10 +533,10 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
         }
 
         if escaping {
-            throw ProfileValidationError.message("Arguments end with an incomplete escape.")
+            throw ProfileValidationError.message(L10n.tr("Arguments end with an incomplete escape."))
         }
         if quote != nil {
-            throw ProfileValidationError.message("Arguments contain an unclosed quote.")
+            throw ProfileValidationError.message(L10n.tr("Arguments contain an unclosed quote."))
         }
         if tokenStarted {
             result.append(current)
@@ -551,11 +551,11 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
             guard let equals = line.firstIndex(of: "=") else {
-                throw ProfileValidationError.message("Environment line \(index + 1) must be KEY=VALUE.")
+                throw ProfileValidationError.message(L10n.fmt("Environment line %d must be KEY=VALUE.", index + 1))
             }
             let key = line[..<equals].trimmingCharacters(in: .whitespaces)
             guard !key.isEmpty, !key.contains(where: \.isWhitespace) else {
-                throw ProfileValidationError.message("Environment line \(index + 1) has an invalid key.")
+                throw ProfileValidationError.message(L10n.fmt("Environment line %d has an invalid key.", index + 1))
             }
             let valueStart = line.index(after: equals)
             let value = line[valueStart...].trimmingCharacters(in: .whitespaces)

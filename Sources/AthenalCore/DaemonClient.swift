@@ -9,8 +9,8 @@ public enum DaemonClientError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .daemon(message): message
-        case .disconnected: "The Athenal background service disconnected."
-        case .timedOut: "The Athenal background service did not answer in time."
+        case .disconnected: AthenalL10n.tr("The Athenal background service disconnected.")
+        case .timedOut: AthenalL10n.tr("The Athenal background service did not answer in time.")
         }
     }
 }
@@ -161,7 +161,7 @@ public final class DaemonClient: @unchecked Sendable {
         if reply.ok {
             waiter.resume(returning: reply)
         } else {
-            waiter.resume(throwing: DaemonClientError.daemon(reply.error ?? "The background service rejected the request."))
+            waiter.resume(throwing: DaemonClientError.daemon(reply.error ?? AthenalL10n.tr("The background service rejected the request.")))
         }
     }
 

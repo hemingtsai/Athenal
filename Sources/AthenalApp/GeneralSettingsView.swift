@@ -3,21 +3,21 @@ import AppKit
 @MainActor
 final class GeneralSettingsView: FlippedView, NSTextFieldDelegate {
     private let titleLabel = PassthroughLabel(
-        text: "General",
+        text: L10n.tr("General"),
         font: AthenalFont.serif(size: 22, weight: .semibold),
         color: AthenalColor.text,
     )
     private let subtitleLabel = PassthroughLabel(
-        text: "Application behavior and the background service.",
+        text: L10n.tr("Application behavior and the background service."),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
-    private let launchAtLoginCheckbox = AthenalCheckbox(title: "Launch at Login", isOn: false)
-    private let notificationsCheckbox = AthenalCheckbox(title: "Notifications", isOn: false)
+    private let launchAtLoginCheckbox = AthenalCheckbox(title: L10n.tr("Launch at Login"), isOn: false)
+    private let notificationsCheckbox = AthenalCheckbox(title: L10n.tr("Notifications"), isOn: false)
     var onNotificationsChange: ((Bool) -> Void)?
     var onRetentionChange: ((Int, Int) -> Void)?
     private let launchDescription = PassthroughLabel(
-        text: "Start Athenal and its menu-bar Daemon automatically when you log in.",
+        text: L10n.tr("Start Athenal and its menu-bar Daemon automatically when you log in."),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
@@ -28,19 +28,19 @@ final class GeneralSettingsView: FlippedView, NSTextFieldDelegate {
     )
     private let sectionHairline = HairlineView()
     private let notificationsDescription = PassthroughLabel(
-        text: "Notify when a background command finishes or a terminal sends an alert.",
+        text: L10n.tr("Notify when a background command finishes or a terminal sends an alert."),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let openLoginItemsButton = athenalTextButton(
-        title: "Open Login Items…",
+        title: L10n.tr("Open Login Items…"),
         font: AthenalFont.serif(size: 12, weight: .medium),
         color: AthenalColor.text,
         target: nil,
         action: #selector(GeneralSettingsView.openLoginItems),
     )
     private let notificationSettingsButton = athenalTextButton(
-        title: "System Notification Settings…",
+        title: L10n.tr("System Notification Settings…"),
         font: AthenalFont.serif(size: 12, weight: .medium),
         color: AthenalColor.text,
         target: nil,
@@ -48,39 +48,39 @@ final class GeneralSettingsView: FlippedView, NSTextFieldDelegate {
     )
     private let retentionHairline = HairlineView()
     private let retentionTitle = PassthroughLabel(
-        text: "Closed Sessions",
+        text: L10n.tr("Closed Sessions"),
         font: AthenalFont.serif(size: 13, weight: .medium),
         color: AthenalColor.text,
     )
     private let retentionDescription = PassthroughLabel(
-        text: "Ended local sessions keep a final-screen replay.",
+        text: L10n.tr("Ended local sessions keep a final-screen replay."),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let retentionDaysLabel = PassthroughLabel(
-        text: "Keep closed sessions for",
+        text: L10n.tr("Keep closed sessions for"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let retentionDaysField = AthenalLineTextField(frame: .zero)
     private let retentionDaysSuffix = PassthroughLabel(
-        text: "days",
+        text: L10n.tr("days"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let retentionTotalLabel = PassthroughLabel(
-        text: "Limit history store to",
+        text: L10n.tr("Limit history store to"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let retentionTotalField = AthenalLineTextField(frame: .zero)
     private let retentionTotalSuffix = PassthroughLabel(
-        text: "MB",
+        text: L10n.tr("MB"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let retentionNote = PassthroughLabel(
-        text: "Up to 4 MB per session. Remote sessions are not affected.",
+        text: L10n.tr("Up to 4 MB per session. Remote sessions are not affected."),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.muted,
     )
@@ -99,8 +99,8 @@ final class GeneralSettingsView: FlippedView, NSTextFieldDelegate {
         notificationSettingsButton.target = self
         retentionDaysField.delegate = self
         retentionTotalField.delegate = self
-        retentionDaysField.setAccessibilityLabel("Closed session retention days")
-        retentionTotalField.setAccessibilityLabel("Closed session history limit in megabytes")
+        retentionDaysField.setAccessibilityLabel(L10n.tr("Closed session retention days"))
+        retentionTotalField.setAccessibilityLabel(L10n.tr("Closed session history limit in megabytes"))
         addSubview(titleLabel)
         addSubview(subtitleLabel)
         addSubview(launchAtLoginCheckbox)
@@ -170,15 +170,15 @@ final class GeneralSettingsView: FlippedView, NSTextFieldDelegate {
         let enabled = LoginItemManager.isEnabled
         launchAtLoginCheckbox.isOn = enabled
         if LoginItemManager.requiresApproval {
-            statusLabel.stringValue = "Approve the Athenal background item in System Settings before it can start at login."
+            statusLabel.stringValue = L10n.tr("Approve the Athenal background item in System Settings before it can start at login.")
             statusLabel.textColor = AthenalColor.warning
             openLoginItemsButton.isHidden = false
         } else if enabled {
-            statusLabel.stringValue = "Athenal starts automatically at login."
+            statusLabel.stringValue = L10n.tr("Athenal starts automatically at login.")
             statusLabel.textColor = AthenalColor.muted
             openLoginItemsButton.isHidden = true
         } else {
-            statusLabel.stringValue = "Athenal is not configured to start automatically."
+            statusLabel.stringValue = L10n.tr("Athenal is not configured to start automatically.")
             statusLabel.textColor = AthenalColor.muted
             openLoginItemsButton.isHidden = true
         }
@@ -191,7 +191,7 @@ final class GeneralSettingsView: FlippedView, NSTextFieldDelegate {
             refresh()
         } catch {
             launchAtLoginCheckbox.isOn = LoginItemManager.isEnabled
-            statusLabel.stringValue = "Could not update the login item: \(error.localizedDescription)"
+            statusLabel.stringValue = L10n.fmt("Could not update the login item: %@", error.localizedDescription)
             statusLabel.textColor = AthenalColor.danger
             openLoginItemsButton.isHidden = true
         }

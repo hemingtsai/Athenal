@@ -18,7 +18,7 @@ final class KeymapTests: XCTestCase {
         XCTAssertEqual(combo.display, "⇧⌘P")
         let left = AthenalKeyCombo(key: "left", modifiers: [.command, .option])
         XCTAssertEqual(left.display, "⌥⌘←")
-        XCTAssertEqual(AthenalKeyCombo.unbound.display, "Unbound")
+        XCTAssertEqual(AthenalKeyCombo.unbound.display, AthenalL10n.tr("Unbound"))
     }
 
     func testOverrideAndUnbind() {

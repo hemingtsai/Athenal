@@ -243,7 +243,7 @@ public final class HostServer: @unchecked Sendable {
         case HostOperation.shutdown:
             handleShutdown(request, connection)
         default:
-            reply(to: request, on: connection, error: "Unknown request: \(request.op)")
+            reply(to: request, on: connection, error: AthenalL10n.fmt("Unknown request: %@", request.op))
         }
     }
 
@@ -392,7 +392,7 @@ public final class HostServer: @unchecked Sendable {
 
     private func handleCreate(_ request: HostRequest, _ connection: HostConnection) {
         guard let id = request.session, UUID(uuidString: id) != nil else {
-            reply(to: request, on: connection, error: "create requires a UUID session id")
+            reply(to: request, on: connection, error: AthenalL10n.tr("create requires a UUID session id"))
             return
         }
 
@@ -403,7 +403,7 @@ public final class HostServer: @unchecked Sendable {
         let duplicate = sessions[id] != nil
         lock.unlock()
         if duplicate {
-            reply(to: request, on: connection, error: "Session already exists")
+            reply(to: request, on: connection, error: AthenalL10n.tr("Session already exists"))
             return
         }
 
@@ -421,7 +421,7 @@ public final class HostServer: @unchecked Sendable {
 
         if isRemote, let remoteTarget {
             guard remoteTarget.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
-                reply(to: request, on: connection, error: "SSH target cannot contain whitespace.")
+                reply(to: request, on: connection, error: AthenalL10n.tr("SSH target cannot contain whitespace."))
                 return
             }
             let attachOnly = request.remoteAttachOnly ?? false
@@ -452,7 +452,7 @@ public final class HostServer: @unchecked Sendable {
             guard FileManager.default.fileExists(atPath: localCwd, isDirectory: &isDirectory),
                   isDirectory.boolValue
             else {
-                reply(to: request, on: connection, error: "Working directory does not exist: \(localCwd)")
+                reply(to: request, on: connection, error: AthenalL10n.fmt("Working directory does not exist: %@", localCwd))
                 return
             }
 
@@ -535,24 +535,24 @@ public final class HostServer: @unchecked Sendable {
 
     private func handleReconnect(_ request: HostRequest, _ connection: HostConnection) {
         guard let sessionID = request.session else {
-            reply(to: request, on: connection, error: "reconnect requires a session id")
+            reply(to: request, on: connection, error: AthenalL10n.tr("reconnect requires a session id"))
             return
         }
 
         lock.lock()
         guard let session = sessions[sessionID] else {
             lock.unlock()
-            reply(to: request, on: connection, error: "Session not found")
+            reply(to: request, on: connection, error: AthenalL10n.tr("Session not found"))
             return
         }
         guard let sshTarget = session.sshTarget else {
             lock.unlock()
-            reply(to: request, on: connection, error: "Only remote sessions can be reconnected.")
+            reply(to: request, on: connection, error: AthenalL10n.tr("Only remote sessions can be reconnected."))
             return
         }
         guard !session.isRunning else {
             lock.unlock()
-            reply(to: request, on: connection, error: "Session is already running.")
+            reply(to: request, on: connection, error: AthenalL10n.tr("Session is already running."))
             return
         }
 
@@ -629,14 +629,14 @@ public final class HostServer: @unchecked Sendable {
 
     private func handleAttach(_ request: HostRequest, _ connection: HostConnection) {
         guard let sessionID = request.session, let viewID = request.view, !viewID.isEmpty else {
-            reply(to: request, on: connection, error: "attach requires session and view ids")
+            reply(to: request, on: connection, error: AthenalL10n.tr("attach requires session and view ids"))
             return
         }
 
         lock.lock()
         guard let session = sessions[sessionID] else {
             lock.unlock()
-            reply(to: request, on: connection, error: "Session not found")
+            reply(to: request, on: connection, error: AthenalL10n.tr("Session not found"))
             return
         }
 
@@ -702,7 +702,7 @@ public final class HostServer: @unchecked Sendable {
 
     private func handleDetach(_ request: HostRequest, _ connection: HostConnection) {
         guard let viewID = request.view else {
-            reply(to: request, on: connection, error: "detach requires a view id")
+            reply(to: request, on: connection, error: AthenalL10n.tr("detach requires a view id"))
             return
         }
         lock.lock()
@@ -761,7 +761,7 @@ public final class HostServer: @unchecked Sendable {
         if session != nil {
             reply(to: request, on: connection, error: nil)
         } else {
-            reply(to: request, on: connection, error: "Session not found")
+            reply(to: request, on: connection, error: AthenalL10n.tr("Session not found"))
         }
     }
 
@@ -776,7 +776,7 @@ public final class HostServer: @unchecked Sendable {
         if session != nil {
             reply(to: request, on: connection, error: nil)
         } else {
-            reply(to: request, on: connection, error: "Session not found")
+            reply(to: request, on: connection, error: AthenalL10n.tr("Session not found"))
         }
     }
 
@@ -801,13 +801,13 @@ public final class HostServer: @unchecked Sendable {
 
     private func handleRemoteCwd(_ request: HostRequest, _ connection: HostConnection) {
         guard let sessionID = request.session else {
-            reply(to: request, on: connection, error: "remoteCwd requires a session id")
+            reply(to: request, on: connection, error: AthenalL10n.tr("remoteCwd requires a session id"))
             return
         }
         lock.lock()
         guard let session = sessions[sessionID], let target = session.sshTarget else {
             lock.unlock()
-            reply(to: request, on: connection, error: "Only remote sessions have a remote working directory.")
+            reply(to: request, on: connection, error: AthenalL10n.tr("Only remote sessions have a remote working directory."))
             return
         }
         let storedCwd = session.cwd
@@ -884,7 +884,7 @@ public final class HostServer: @unchecked Sendable {
         lock.lock()
         guard let session = sessions.removeValue(forKey: sessionID) else {
             lock.unlock()
-            reply(to: request, on: connection, error: "Session not found")
+            reply(to: request, on: connection, error: AthenalL10n.tr("Session not found"))
             return
         }
         let audience = Array(connections.values)

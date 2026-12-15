@@ -19,8 +19,8 @@ final class PaneHeaderView: NSView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("Pane: \(title)")
-        setAccessibilityHelp("Focus this terminal pane")
+        setAccessibilityLabel(L10n.fmt("Pane: %@", title))
+        setAccessibilityHelp(L10n.tr("Focus this terminal pane"))
     }
 
     @available(*, unavailable)
@@ -31,7 +31,7 @@ final class PaneHeaderView: NSView {
     func update(title: String, isFocused: Bool) {
         self.title = title
         self.isFocused = isFocused
-        setAccessibilityLabel("Pane: \(title)")
+        setAccessibilityLabel(L10n.fmt("Pane: %@", title))
         needsDisplay = true
     }
 

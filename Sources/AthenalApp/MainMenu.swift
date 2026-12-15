@@ -11,14 +11,13 @@ enum MainMenu {
         appItem.submenu = appMenu
         menu.addItem(appItem)
         appMenu.addItem(
-            withTitle: "About Athenal",
+            withTitle: L10n.tr("About Athenal"),
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "",
         )
         appMenu.addItem(.separator())
         addCommand(
             .showSettings,
-            title: "Settings…",
             action: #selector(AppDelegate.showSettingsFromMenu(_:)),
             target: target,
             settings: settings,
@@ -26,30 +25,30 @@ enum MainMenu {
         )
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "Hide Athenal",
+            withTitle: L10n.tr("Hide Athenal"),
             action: #selector(NSApplication.hide(_:)),
             keyEquivalent: "h",
         )
         let hideOthers = appMenu.addItem(
-            withTitle: "Hide Others",
+            withTitle: L10n.tr("Hide Others"),
             action: #selector(NSApplication.hideOtherApplications(_:)),
             keyEquivalent: "h",
         )
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(
-            withTitle: "Show All",
+            withTitle: L10n.tr("Show All"),
             action: #selector(NSApplication.unhideAllApplications(_:)),
             keyEquivalent: "",
         )
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "Quit Athenal",
+            withTitle: L10n.tr("Quit Athenal"),
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q",
         )
 
         let fileItem = NSMenuItem()
-        let fileMenu = NSMenu(title: "File")
+        let fileMenu = NSMenu(title: L10n.tr("File"))
         fileItem.submenu = fileMenu
         menu.addItem(fileItem)
 
@@ -112,7 +111,7 @@ enum MainMenu {
             to: fileMenu,
         )
         let closeWindow = fileMenu.addItem(
-            withTitle: "Close Window",
+            withTitle: L10n.tr("Close Window"),
             action: #selector(NSWindow.performClose(_:)),
             keyEquivalent: "w",
         )
@@ -120,20 +119,20 @@ enum MainMenu {
         closeWindow.target = nil
 
         let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: "Edit")
+        let editMenu = NSMenu(title: L10n.tr("Edit"))
         editItem.submenu = editMenu
         menu.addItem(editItem)
-        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L10n.tr("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L10n.tr("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L10n.tr("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(
-            withTitle: "Select All",
+            withTitle: L10n.tr("Select All"),
             action: #selector(NSText.selectAll(_:)),
             keyEquivalent: "a",
         )
 
         let viewItem = NSMenuItem()
-        let viewMenu = NSMenu(title: "View")
+        let viewMenu = NSMenu(title: L10n.tr("View"))
         viewItem.submenu = viewMenu
         menu.addItem(viewItem)
 
@@ -219,16 +218,16 @@ enum MainMenu {
         )
 
         let windowItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "Window")
+        let windowMenu = NSMenu(title: L10n.tr("Window"))
         windowItem.submenu = windowMenu
         menu.addItem(windowItem)
         windowMenu.addItem(
-            withTitle: "Minimize",
+            withTitle: L10n.tr("Minimize"),
             action: #selector(NSWindow.performMiniaturize(_:)),
             keyEquivalent: "m",
         )
         windowMenu.addItem(
-            withTitle: "Zoom",
+            withTitle: L10n.tr("Zoom"),
             action: #selector(NSWindow.performZoom(_:)),
             keyEquivalent: "",
         )

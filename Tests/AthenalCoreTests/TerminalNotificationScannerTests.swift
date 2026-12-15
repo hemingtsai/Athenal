@@ -31,7 +31,8 @@ final class TerminalNotificationScannerTests: XCTestCase {
         XCTAssertTrue(scanner.consume(Data("\u{1b}]133;C\u{07}".utf8)).isEmpty)
         clock.now = clock.now.addingTimeInterval(65)
         let events = scanner.consume(Data("\u{1b}]133;D;0\u{07}".utf8))
-        XCTAssertEqual(events, [TerminalNotificationEvent(body: "Command finished in 1m 5s.")])
+        let duration = AthenalL10n.fmt("%dm %ds", 1, 5)
+        XCTAssertEqual(events, [TerminalNotificationEvent(body: AthenalL10n.fmt("Command finished in %@.", duration))])
     }
 
     func testShortCommandCompletionIsQuiet() {

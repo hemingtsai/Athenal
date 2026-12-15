@@ -194,11 +194,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             (id: tab.id, title: model.title(forTab: tab))
         }
         contentView.titlebar.update(
-            workspaceName: workspace?.name ?? "Workspace",
+            workspaceName: workspace?.name ?? L10n.tr("Workspace"),
             tabs: tabs,
             activeTabID: model.activeTabID,
         )
-        window?.title = "Athenal — \(workspace?.name ?? "Workspace")"
+        window?.title = L10n.fmt("Athenal — %@", workspace?.name ?? L10n.tr("Workspace"))
 
         applyKeybindingsIfNeeded(force: false)
         syncLayout()
@@ -363,7 +363,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                     id: id,
                     title: summary.title,
                     isRunning: summary.isRunning,
-                    runnerName: summary.sshTarget == nil ? "local" : model.runnerDisplayName(forSession: id),
+                    runnerName: summary.sshTarget == nil ? L10n.tr("local") : model.runnerDisplayName(forSession: id),
                     hasUnread: model.unreadSessionIDs.contains(id),
                 )
             }
@@ -396,13 +396,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             runnerText = runnerName
             dotColor = AthenalColor.ok
         } else {
-            let state = summary.sshTarget == nil ? "exited" : "disconnected"
+            let state = summary.sshTarget == nil ? L10n.tr("exited") : L10n.tr("disconnected")
             if let code = summary.exitCode, code != 0 {
-                runnerText = "\(runnerName) · \(state) (\(code))"
+                runnerText = L10n.fmt("%@ · %@ (%d)", runnerName, state, code)
             } else if let signal = summary.exitSignal {
-                runnerText = "\(runnerName) · \(state) (signal \(signal))"
+                runnerText = L10n.fmt("%@ · %@ (signal %d)", runnerName, state, signal)
             } else {
-                runnerText = "\(runnerName) · \(state)"
+                runnerText = L10n.fmt("%@ · %@", runnerName, state)
             }
             dotColor = summary.sshTarget == nil ? AthenalColor.muted : AthenalColor.warning
         }
@@ -555,7 +555,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 perform: commandAction(for: definition.id),
             ))
         }
-        paletteController.present(items: items, placeholder: "Type a command", parent: window)
+        paletteController.present(items: items, placeholder: L10n.tr("Type a command"), parent: window)
     }
 
     private func presentQuickOpen() {
@@ -565,8 +565,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         for workspace in workspaces {
             items.append(PaletteItem(
                 title: workspace.name,
-                detail: "Workspace",
-                keywords: "workspace",
+                detail: L10n.tr("Workspace"),
+                keywords: L10n.tr("workspace"),
                 perform: { [weak self] in self?.model.selectWorkspace(workspace.id) },
             ))
             for sessionID in workspace.sessionIDs {
@@ -574,15 +574,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 let cwd = (summary.cwd as NSString).abbreviatingWithTildeInPath
                 items.append(PaletteItem(
                     title: summary.title,
-                    detail: "\(workspace.name) · \(cwd)",
-                    keywords: "session",
+                    detail: L10n.fmt("%@ · %@", workspace.name, cwd),
+                    keywords: L10n.tr("session"),
                     perform: { [weak self] in self?.model.openSession(sessionID) },
                 ))
             }
         }
         paletteController.present(
             items: items,
-            placeholder: "Jump to workspace or session",
+            placeholder: L10n.tr("Jump to workspace or session"),
             parent: window,
         )
     }
@@ -643,11 +643,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard !candidates.isEmpty else { return }
 
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 26), pullsDown: false)
-        popup.setAccessibilityLabel("Runner")
+        popup.setAccessibilityLabel(L10n.tr("Runner"))
         for runner in candidates {
             let title: String
             if runner.isLocal {
-                title = "Local"
+                title = L10n.tr("Local")
             } else if let target = runner.resolvedSSHTarget {
                 title = "\(runner.name) — \(target)"
             } else {
@@ -664,11 +664,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "New Session with Runner"
-        alert.informativeText = "Choose where the new session runs. Local sessions use the default profile. Add or edit remote runners in Settings > Runners."
+        alert.messageText = L10n.tr("New Session with Runner")
+        alert.informativeText = L10n.tr("Choose where the new session runs. Local sessions use the default profile. Add or edit remote runners in Settings > Runners.")
         alert.accessoryView = popup
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.tr("Create"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn,
                   let raw = popup.selectedItem?.representedObject as? String,
@@ -692,16 +692,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let alert = NSAlert()
         alert.alertStyle = .warning
         let isLocalClosedSession = summary.sshTarget == nil && !summary.isRunning
-        alert.messageText = isLocalClosedSession ? "Remove Session?" : "End Session?"
+        alert.messageText = isLocalClosedSession ? L10n.tr("Remove Session?") : L10n.tr("End Session?")
         if summary.sshTarget != nil {
-            alert.informativeText = "This ends the remote tmux session when it can be reached and closes every view of this Session. Local files on the remote host are unchanged."
+            alert.informativeText = L10n.tr("This ends the remote tmux session when it can be reached and closes every view of this Session. Local files on the remote host are unchanged.")
         } else if summary.isRunning {
-            alert.informativeText = "This terminates the running process, removes this Session, and closes every view of it."
+            alert.informativeText = L10n.tr("This terminates the running process, removes this Session, and closes every view of it.")
         } else {
-            alert.informativeText = "This removes this Session and its saved final screen."
+            alert.informativeText = L10n.tr("This removes this Session and its saved final screen.")
         }
-        alert.addButton(withTitle: isLocalClosedSession ? "Remove" : "End Session")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: isLocalClosedSession ? L10n.tr("Remove") : L10n.tr("End Session"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             Task { @MainActor [weak self] in
@@ -722,9 +722,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         guard model.canReconnectSession(sessionID) else {
             if summary.sshTarget == nil {
-                presentError("Only remote sessions can be reconnected.")
+                presentError(L10n.tr("Only remote sessions can be reconnected."))
             } else {
-                presentError("This remote session is already connected.")
+                presentError(L10n.tr("This remote session is already connected."))
             }
             return
         }
@@ -756,10 +756,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard !profiles.isEmpty else { return }
 
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
-        popup.setAccessibilityLabel("Profile")
+        popup.setAccessibilityLabel(L10n.tr("Profile"))
         for profile in profiles {
             let title = profile.isDefault && profile.name.lowercased() != "default"
-                ? "\(profile.name) (Default)"
+                ? L10n.fmt("%@ (Default)", profile.name)
                 : profile.name
             popup.addItem(withTitle: title)
             popup.lastItem?.representedObject = profile.id.uuidString
@@ -773,11 +773,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "New Session"
-        alert.informativeText = "Choose a local profile for the new session."
+        alert.messageText = L10n.tr("New Session")
+        alert.informativeText = L10n.tr("Choose a local profile for the new session.")
         alert.accessoryView = popup
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.tr("Create"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn,
                   let raw = popup.selectedItem?.representedObject as? String,
@@ -819,12 +819,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func promptForNewWorkspace() {
-        let defaultName = "Workspace \(model.workspaces.count + 1)"
+        let defaultName = L10n.fmt("Workspace %d", model.workspaces.count + 1)
         promptForName(
-            title: "New Workspace",
-            message: "Name the new workspace.",
+            title: L10n.tr("New Workspace"),
+            message: L10n.tr("Name the new workspace."),
             defaultValue: defaultName,
-            confirmTitle: "Create",
+            confirmTitle: L10n.tr("Create"),
         ) { [weak self] name in
             self?.model.createWorkspace(named: name)
         }
@@ -833,10 +833,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private func promptForRenameWorkspace(_ id: UUID) {
         guard let workspace = model.workspaces.first(where: { $0.id == id }) else { return }
         promptForName(
-            title: "Rename Workspace",
-            message: "Choose a new name for this workspace.",
+            title: L10n.tr("Rename Workspace"),
+            message: L10n.tr("Choose a new name for this workspace."),
             defaultValue: workspace.name,
-            confirmTitle: "Rename",
+            confirmTitle: L10n.tr("Rename"),
         ) { [weak self] name in
             self?.model.renameWorkspace(id, to: name)
         }
@@ -851,14 +851,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     ) {
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         field.stringValue = defaultValue
-        field.placeholderString = "Name"
+        field.placeholderString = L10n.tr("Name")
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = title
         alert.informativeText = message
         alert.accessoryView = field
         alert.addButton(withTitle: confirmTitle)
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         guard let window else { return }
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
@@ -878,7 +878,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         alert.alertStyle = .warning
         alert.messageText = "Athenal"
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: L10n.tr("OK"))
         alert.beginSheetModal(for: window) { [weak self] _ in
             self?.isPresentingAlert = false
         }

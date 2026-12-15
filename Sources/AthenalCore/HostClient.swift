@@ -8,7 +8,7 @@ public enum HostClientError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .host(message): message
-        case .disconnected: "The Session Host connection closed."
+        case .disconnected: AthenalL10n.tr("The Session Host connection closed.")
         }
     }
 }
@@ -114,7 +114,7 @@ public final class HostClient: @unchecked Sendable {
         )
         let reply = try await request(message)
         guard let summary = reply.summary else {
-            throw HostClientError.host("Session Host returned no summary.")
+            throw HostClientError.host(AthenalL10n.tr("Session Host returned no summary."))
         }
         return summary
     }
@@ -122,7 +122,7 @@ public final class HostClient: @unchecked Sendable {
     public func reconnectSession(_ sessionID: String) async throws -> HostSessionSummary {
         let reply = try await request(HostRequest(op: HostOperation.reconnect, session: sessionID))
         guard let summary = reply.summary else {
-            throw HostClientError.host("Session Host returned no summary.")
+            throw HostClientError.host(AthenalL10n.tr("Session Host returned no summary."))
         }
         return summary
     }

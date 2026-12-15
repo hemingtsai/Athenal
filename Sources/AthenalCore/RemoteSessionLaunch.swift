@@ -81,11 +81,13 @@ enum RemoteSessionLaunch {
         workingDirectory: String? = nil,
     ) -> String {
         let session = tmuxSessionName(for: sessionID)
+        let tmuxMissingMessage = AthenalL10n.tr("Athenal: tmux is required on this host. Install tmux (for example: brew install tmux, sudo apt install tmux, or sudo dnf install tmux) and start the remote session again.")
+        let sessionMissingMessage = AthenalL10n.tr("Athenal: the remote tmux session is no longer running.")
         var lines: [String] = [
             "TMUX_TMPDIR=/tmp; export TMUX_TMPDIR",
             "PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; export PATH",
             "if ! command -v tmux >/dev/null 2>&1; then",
-            "  printf \"%s\\n\" \"Athenal: tmux is required on this host. Install tmux (for example: brew install tmux, sudo apt install tmux, or sudo dnf install tmux) and start the remote session again.\" >&2",
+            "  printf '%s\\n' \(shellQuote(tmuxMissingMessage)) >&2",
             "  exit 127",
             "fi",
             "SESSION=\"\(session)\"",
@@ -98,7 +100,7 @@ enum RemoteSessionLaunch {
         ]
         if attachOnly {
             lines += [
-                "printf \"%s\\n\" \"Athenal: the remote tmux session is no longer running.\" >&2",
+                "printf '%s\\n' \(shellQuote(sessionMissingMessage)) >&2",
                 "exit 1",
             ]
         } else {

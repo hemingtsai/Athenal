@@ -9,11 +9,11 @@ public enum HostProcessError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .hostExecutableMissing:
-            "Could not find the Athenal Session Host executable."
+            AthenalL10n.tr("Could not find the Athenal Session Host executable.")
         case let .startFailed(message):
-            "Could not start the Session Host: \(message)"
+            AthenalL10n.fmt("Could not start the Session Host: %@", message)
         case let .socketUnavailable(message):
-            "The Session Host did not become available: \(message)"
+            AthenalL10n.fmt("The Session Host did not become available: %@", message)
         }
     }
 }
@@ -48,7 +48,7 @@ public enum HostProcess {
             usleep(50_000)
         } while Date() < deadline
 
-        throw HostProcessError.socketUnavailable(lastError?.localizedDescription ?? "timed out")
+        throw HostProcessError.socketUnavailable(lastError?.localizedDescription ?? AthenalL10n.tr("timed out"))
     }
 
     /// Entry point for `athenal --session-host`.

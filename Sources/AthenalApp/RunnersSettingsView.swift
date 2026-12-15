@@ -10,17 +10,17 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
     private var isUpdatingUI = false
 
     private let titleLabel = PassthroughLabel(
-        text: "Runners",
+        text: L10n.tr("Runners"),
         font: AthenalFont.serif(size: 22, weight: .semibold),
         color: AthenalColor.text,
     )
     private let subtitleLabel = PassthroughLabel(
-        text: "Where new sessions run. Remote runners use SSH and tmux.",
+        text: L10n.tr("Where new sessions run. Remote runners use SSH and tmux."),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let runnerLabel = PassthroughLabel(
-        text: "Runner",
+        text: L10n.tr("Runner"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
@@ -28,12 +28,12 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
     private let addButton: NSButton
     private let removeButton: NSButton
     private let nameLabel = PassthroughLabel(
-        text: "Name",
+        text: L10n.tr("Name"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
     private let targetLabel = PassthroughLabel(
-        text: "SSH target",
+        text: L10n.tr("SSH target"),
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
@@ -50,7 +50,7 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
     private let nameField = AthenalLineTextField(frame: .zero)
     private let targetField = AthenalLineTextField(frame: .zero)
 
-    private let defaultMessage = "Changes save automatically. Existing sessions keep the runner they started with."
+    private let defaultMessage = L10n.tr("Changes save automatically. Existing sessions keep the runner they started with.")
 
     override init(frame frameRect: NSRect) {
         addButton = athenalTextButton(
@@ -71,24 +71,24 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
 
         addButton.target = self
         removeButton.target = self
-        addButton.toolTip = "Add remote runner"
-        removeButton.toolTip = "Remove runner"
-        addButton.setAccessibilityLabel("Add remote runner")
-        removeButton.setAccessibilityLabel("Remove runner")
+        addButton.toolTip = L10n.tr("Add remote runner")
+        removeButton.toolTip = L10n.tr("Remove runner")
+        addButton.setAccessibilityLabel(L10n.tr("Add remote runner"))
+        removeButton.setAccessibilityLabel(L10n.tr("Remove runner"))
 
         runnerPopup.target = self
         runnerPopup.action = #selector(runnerSelectionChanged(_:))
         runnerPopup.font = AthenalFont.serif(size: 12)
-        runnerPopup.setAccessibilityLabel("Runner")
+        runnerPopup.setAccessibilityLabel(L10n.tr("Runner"))
 
         nameField.font = AthenalFont.serif(size: 13)
-        nameField.placeholderString = "Runner name"
+        nameField.placeholderString = L10n.tr("Runner name")
         targetField.font = AthenalFont.mono(size: 12)
         targetField.placeholderString = "user@host"
         nameField.delegate = self
         targetField.delegate = self
-        nameField.setAccessibilityLabel("Runner name")
-        targetField.setAccessibilityLabel("SSH target")
+        nameField.setAccessibilityLabel(L10n.tr("Runner name"))
+        targetField.setAccessibilityLabel(L10n.tr("SSH target"))
 
         addSubview(titleLabel)
         addSubview(subtitleLabel)
@@ -154,11 +154,11 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
         for runner in runners {
             let title: String
             if runner.isLocal {
-                title = "Local"
+                title = L10n.tr("Local")
             } else if let target = runner.resolvedSSHTarget, !target.isEmpty {
                 title = "\(runner.name) — \(target)"
             } else {
-                title = "\(runner.name) (incomplete)"
+                title = L10n.fmt("%@ (incomplete)", runner.name)
             }
             runnerPopup.addItem(withTitle: title)
             runnerPopup.lastItem?.representedObject = runner.id.uuidString
@@ -193,16 +193,16 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
             isUpdatingUI = false
             return
         }
-        nameField.stringValue = runner.name
-        targetField.stringValue = runner.sshTarget ?? ""
         let isLocal = runner.isLocal
+        nameField.stringValue = isLocal ? L10n.tr("Local") : runner.name
+        targetField.stringValue = runner.sshTarget ?? ""
         nameField.isEnabled = !isLocal
         targetField.isEnabled = !isLocal
-        targetField.placeholderString = isLocal ? "Not applicable" : "user@host"
+        targetField.placeholderString = isLocal ? L10n.tr("Not applicable") : "user@host"
         removeButton.isEnabled = !isLocal
         noteLabel.stringValue = isLocal
-            ? "Built-in local shell. It cannot be removed."
-            : "Athenal uses /usr/bin/ssh and one tmux session per pane. Authentication stays in your SSH configuration."
+            ? L10n.tr("Built-in local shell. It cannot be removed.")
+            : L10n.tr("Athenal uses /usr/bin/ssh and one tmux session per pane. Authentication stays in your SSH configuration.")
         isUpdatingUI = false
     }
 
@@ -239,16 +239,16 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
 
         let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
-            setMessage("Runner name cannot be empty.", isError: true)
+            setMessage(L10n.tr("Runner name cannot be empty."), isError: true)
             return false
         }
         let target = targetField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else {
-            setMessage("Enter an SSH target, for example user@host.", isError: true)
+            setMessage(L10n.tr("Enter an SSH target, for example user@host."), isError: true)
             return false
         }
         guard target.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
-            setMessage("SSH target cannot contain spaces.", isError: true)
+            setMessage(L10n.tr("SSH target cannot contain spaces."), isError: true)
             return false
         }
 
@@ -278,10 +278,10 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
     @objc private func addRunner() {
         guard commitCurrentFields() else { return }
         var ordinal = runners.count
-        var name = "Remote \(max(1, ordinal))"
+        var name = L10n.fmt("Remote %d", max(1, ordinal))
         while runners.contains(where: { $0.name == name }) {
             ordinal += 1
-            name = "Remote \(max(1, ordinal))"
+            name = L10n.fmt("Remote %d", max(1, ordinal))
         }
         let runner = AthenalRunner(name: name, kind: .remote, sshTarget: "")
         runners.append(runner)
@@ -289,7 +289,7 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
         selectedRunnerID = runners.first(where: { $0.id == runner.id })?.id ?? runner.id
         refreshPopupItems(selecting: selectedRunnerID)
         loadFieldsForSelected()
-        setMessage("Enter an SSH target for this runner.", isError: false)
+        setMessage(L10n.tr("Enter an SSH target for this runner."), isError: false)
         needsLayout = true
         window?.makeFirstResponder(targetField)
     }
@@ -299,7 +299,7 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
               let index = runners.firstIndex(where: { $0.id == id }),
               !runners[index].isLocal
         else {
-            setMessage("The local runner cannot be removed.", isError: true)
+            setMessage(L10n.tr("The local runner cannot be removed."), isError: true)
             return
         }
         runners.remove(at: index)

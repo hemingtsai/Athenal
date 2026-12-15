@@ -8,9 +8,9 @@ enum DaemonLauncherError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .helperMissing:
-            "The Athenal Daemon helper is missing from this application bundle. Rebuild it with scripts/bundle-app.sh."
+            L10n.tr("The Athenal Daemon helper is missing from this application bundle. Rebuild it with scripts/bundle-app.sh.")
         case .timedOut:
-            "The Athenal background service did not start."
+            L10n.tr("The Athenal background service did not start.")
         }
     }
 }

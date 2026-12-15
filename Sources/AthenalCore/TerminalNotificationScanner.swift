@@ -95,11 +95,11 @@ public final class TerminalNotificationScanner {
                 let body = Self.clean(String(message[message.index(after: separator)...]))
                 return TerminalNotificationEvent(
                     title: title.isEmpty ? nil : title,
-                    body: body.isEmpty ? "Notification" : body,
+                    body: body.isEmpty ? AthenalL10n.tr("Notification") : body,
                 )
             }
             let body = Self.clean(message)
-            return TerminalNotificationEvent(body: body.isEmpty ? "Notification" : body)
+            return TerminalNotificationEvent(body: body.isEmpty ? AthenalL10n.tr("Notification") : body)
         }
 
         if let message = Self.message(after: "133;", in: trimmed) {
@@ -114,7 +114,7 @@ public final class TerminalNotificationScanner {
                 commandStartedAt = nil
                 let duration = now().timeIntervalSince(startedAt)
                 guard duration >= commandThreshold else { return nil }
-                return TerminalNotificationEvent(body: "Command finished in \(Self.duration(duration)).")
+                return TerminalNotificationEvent(body: AthenalL10n.fmt("Command finished in %@.", Self.duration(duration)))
             default:
                 return nil
             }
@@ -140,9 +140,9 @@ public final class TerminalNotificationScanner {
 
     private static func duration(_ interval: TimeInterval) -> String {
         if interval < 60 {
-            return String(format: "%.1fs", interval)
+            return AthenalL10n.fmt("%.1fs", interval)
         }
         let total = Int(interval)
-        return "\(total / 60)m \(total % 60)s"
+        return AthenalL10n.fmt("%dm %ds", total / 60, total % 60)
     }
 }

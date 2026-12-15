@@ -9,11 +9,11 @@ public enum PTYError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .helperMissing(path):
-            "The PTY exec helper is missing at \(path)."
+            AthenalL10n.fmt("The PTY exec helper is missing at %@.", path)
         case let .system(operation, code):
-            "\(operation) failed: \(String(cString: strerror(code)))"
+            AthenalL10n.fmt("%@ failed: %@", operation, String(cString: strerror(code)))
         case let .spawnFailed(code):
-            "posix_spawn failed with code \(code)."
+            AthenalL10n.fmt("posix_spawn failed with code %d.", Int(code))
         }
     }
 }

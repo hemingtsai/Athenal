@@ -9,11 +9,11 @@ public enum HostSocketError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .pathTooLong(path):
-            "Socket path is too long: \(path)"
+            AthenalL10n.fmt("Socket path is too long: %@", path)
         case let .system(operation, code):
-            "\(operation) failed: \(String(cString: strerror(code)))"
+            AthenalL10n.fmt("%@ failed: %@", operation, String(cString: strerror(code)))
         case let .peerNotUser(uid):
-            "Rejected a local connection from uid \(uid)."
+            AthenalL10n.fmt("Rejected a local connection from uid %d.", Int(uid))
         }
     }
 }

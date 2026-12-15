@@ -4,6 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "Athenal",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v26),
     ],
@@ -30,6 +31,7 @@ let package = Package(
         .target(
             name: "AthenalCore",
             path: "Sources/AthenalCore",
+            resources: [.process("Localization")],
         ),
         .executableTarget(
             name: "AthenalDaemon",

@@ -36,10 +36,10 @@ public enum HostProtocolError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case let .frameTooLarge(size): "Host message is too large (\(size) bytes)."
-        case .invalidFrame: "The Session Host sent an invalid frame."
-        case .hostUnavailable: "The Session Host is not available."
-        case .requestTimedOut: "The Session Host did not answer in time."
+        case let .frameTooLarge(size): AthenalL10n.fmt("Host message is too large (%d bytes).", size)
+        case .invalidFrame: AthenalL10n.tr("The Session Host sent an invalid frame.")
+        case .hostUnavailable: AthenalL10n.tr("The Session Host is not available.")
+        case .requestTimedOut: AthenalL10n.tr("The Session Host did not answer in time.")
         }
     }
 }

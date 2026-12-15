@@ -29,6 +29,12 @@ for bundle in "$BIN_PATH"/*_GhosttyTerminal.bundle; do
   cp -R "$bundle" "$APP/Contents/Resources/"
 done
 
+for bundle in "$BIN_PATH"/*_AthenalCore.bundle; do
+  [[ -d "$bundle" ]] || continue
+  cp -R "$bundle" "$APP/Contents/Resources/"
+  cp -R "$bundle" "$HELPER/Contents/Resources/"
+done
+
 cp -R "$ROOT/Support/Fonts" "$APP/Contents/Resources/Fonts"
 cp "$ROOT/Support/Athenal.icns" "$APP/Contents/Resources/Athenal.icns"
 

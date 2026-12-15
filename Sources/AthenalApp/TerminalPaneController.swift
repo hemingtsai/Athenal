@@ -135,7 +135,7 @@ final class TerminalPaneController: NSViewController,
         terminalView.configuration = TerminalSurfaceOptions(backend: .inMemory(terminalSession))
         terminalView.delegate = self
         terminalView.setAccessibilityIdentifier("terminal.surface")
-        terminalView.setAccessibilityLabel("Terminal")
+        terminalView.setAccessibilityLabel(L10n.tr("Terminal"))
         view.addSubview(terminalView)
 
         NSLayoutConstraint.activate([

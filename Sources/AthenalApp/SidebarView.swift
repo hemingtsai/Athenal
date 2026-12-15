@@ -5,7 +5,7 @@ struct SidebarSessionItem {
     let id: String
     let title: String
     let isRunning: Bool
-    var runnerName: String = "local"
+    var runnerName: String = L10n.tr("local")
     var hasUnread: Bool = false
 }
 
@@ -91,7 +91,7 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
         self.count = count
         let symbol = NSImage(
             systemSymbolName: isExpanded ? "chevron.down" : "chevron.right",
-            accessibilityDescription: isExpanded ? "Collapse workspace" : "Expand workspace",
+            accessibilityDescription: isExpanded ? L10n.tr("Collapse workspace") : L10n.tr("Expand workspace"),
         )
         disclosureButton = NSButton(image: symbol ?? NSImage(), target: nil, action: nil)
         nameLabel = PassthroughLabel(
@@ -118,7 +118,7 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
         addSubview(countLabel)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("Workspace \(name), \(count) sessions")
+        setAccessibilityLabel(L10n.fmt("Workspace %@, %d sessions", name, count))
     }
 
     @available(*, unavailable)
@@ -160,14 +160,14 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
         let newSession = NSMenuItem(
-            title: "New Session",
+            title: L10n.tr("New Session"),
             action: #selector(newSessionPressed),
             keyEquivalent: "",
         )
         newSession.target = self
         menu.addItem(newSession)
         let rename = NSMenuItem(
-            title: "Rename Workspace…",
+            title: L10n.tr("Rename Workspace…"),
             action: #selector(renamePressed),
             keyEquivalent: "",
         )
@@ -197,7 +197,7 @@ final class SidebarSessionRowView: SidebarBaseRowView {
         sessionID: String,
         title: String,
         isRunning: Bool,
-        runnerName: String = "local",
+        runnerName: String = L10n.tr("local"),
         hasUnread: Bool = false,
         isSelected: Bool,
     ) {
@@ -221,9 +221,9 @@ final class SidebarSessionRowView: SidebarBaseRowView {
         addSubview(runnerLabel)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(
-            "Session \(title), \(isRunning ? "running" : "exited"), \(runnerName)\(hasUnread ? ", unread" : "")",
-        )
+        let statusText = isRunning ? L10n.tr("running") : L10n.tr("exited")
+        let baseLabel = L10n.fmt("Session %@, %@, %@", title, statusText, runnerName)
+        setAccessibilityLabel(hasUnread ? L10n.fmt("%@, unread", baseLabel) : baseLabel)
     }
 
     @available(*, unavailable)
@@ -280,13 +280,13 @@ final class SidebarView: NSView {
     var onNewSession: ((UUID) -> Void)?
 
     private let headerLabel = PassthroughLabel(
-        text: "WORKSPACES",
+        text: L10n.tr("WORKSPACES"),
         font: AthenalFont.mono(size: 10, weight: .medium),
         color: AthenalColor.muted,
     )
     private let addButton = athenalSymbolButton(
         symbol: "plus",
-        accessibilityLabel: "New workspace",
+        accessibilityLabel: L10n.tr("New workspace"),
         target: nil,
         action: #selector(SidebarView.addWorkspacePressed),
     )
@@ -294,7 +294,7 @@ final class SidebarView: NSView {
     private let documentView = FlippedView()
     private let footerDot = SidebarDotView()
     private let footerLabel = PassthroughLabel(
-        text: "Session Host online",
+        text: L10n.tr("Session Host online"),
         font: AthenalFont.mono(size: 10),
         color: AthenalColor.muted,
     )

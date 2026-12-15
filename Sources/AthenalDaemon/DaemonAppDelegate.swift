@@ -28,7 +28,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             }
             server.start()
         } catch {
-            presentFatal("Athenal's background service could not start.", error.localizedDescription)
+            presentFatal(AthenalL10n.tr("Athenal's background service could not start."), error.localizedDescription)
             return
         }
 
@@ -67,12 +67,12 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
                 button.title = "A"
             }
             button.toolTip = "Athenal"
-            button.setAccessibilityLabel("Athenal background service")
+            button.setAccessibilityLabel(AthenalL10n.tr("Athenal background service"))
         }
 
         let menu = NSMenu()
         let open = NSMenuItem(
-            title: "Open Athenal",
+            title: AthenalL10n.tr("Open Athenal"),
             action: #selector(openAthenal),
             keyEquivalent: "",
         )
@@ -80,7 +80,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(open)
         menu.addItem(.separator())
         let quit = NSMenuItem(
-            title: "Quit Athenal…",
+            title: AthenalL10n.tr("Quit Athenal…"),
             action: #selector(quitAthenal),
             keyEquivalent: "",
         )
@@ -99,14 +99,14 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             button.title = "\(unreadCount)"
             button.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
             item.length = NSStatusItem.variableLength
-            button.toolTip = "Athenal — \(unreadCount) unread"
-            button.setAccessibilityLabel("Athenal background service, \(unreadCount) unread")
+            button.toolTip = AthenalL10n.fmt("Athenal — %d unread", unreadCount)
+            button.setAccessibilityLabel(AthenalL10n.fmt("Athenal background service, %d unread", unreadCount))
         } else {
             button.imagePosition = .imageOnly
             button.title = hasStatusImage ? "" : "A"
             item.length = NSStatusItem.squareLength
             button.toolTip = "Athenal"
-            button.setAccessibilityLabel("Athenal background service")
+            button.setAccessibilityLabel(AthenalL10n.tr("Athenal background service"))
         }
     }
 
@@ -129,7 +129,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openAthenal() {
         guard let mainApplicationURL else {
-            presentAlert(title: "Athenal", message: "The Athenal application could not be located.")
+            presentAlert(title: "Athenal", message: AthenalL10n.tr("The Athenal application could not be located."))
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -159,12 +159,12 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             if !localSessions.isEmpty {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
-                alert.messageText = "Quit Athenal?"
+                alert.messageText = AthenalL10n.tr("Quit Athenal?")
                 alert.informativeText = remoteSessions.isEmpty
-                    ? "This ends \(localSessions.count) local terminal session(s). Their final screens are kept in Closed Sessions."
-                    : "This ends \(localSessions.count) local terminal session(s). Their final screens are kept in Closed Sessions. You will be asked about remote sessions next."
-                alert.addButton(withTitle: "Quit")
-                alert.addButton(withTitle: "Cancel")
+                    ? AthenalL10n.fmt("This ends %d local terminal session(s). Their final screens are kept in Closed Sessions.", localSessions.count)
+                    : AthenalL10n.fmt("This ends %d local terminal session(s). Their final screens are kept in Closed Sessions. You will be asked about remote sessions next.", localSessions.count)
+                alert.addButton(withTitle: AthenalL10n.tr("Quit"))
+                alert.addButton(withTitle: AthenalL10n.tr("Cancel"))
                 NSApp.activate(ignoringOtherApps: true)
                 let response = alert.runModal()
                 guard response == .alertFirstButtonReturn else {
@@ -177,11 +177,11 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             if !remoteSessions.isEmpty {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
-                alert.messageText = "Remote Sessions"
-                alert.informativeText = "There are \(remoteSessions.count) remote tmux session(s). Keep them running on their hosts so Athenal can reconnect after restart, or end them now?"
-                alert.addButton(withTitle: "Keep Remote Sessions")
-                alert.addButton(withTitle: "End Remote Sessions")
-                alert.addButton(withTitle: "Cancel")
+                alert.messageText = AthenalL10n.tr("Remote Sessions")
+                alert.informativeText = AthenalL10n.fmt("There are %d remote tmux session(s). Keep them running on their hosts so Athenal can reconnect after restart, or end them now?", remoteSessions.count)
+                alert.addButton(withTitle: AthenalL10n.tr("Keep Remote Sessions"))
+                alert.addButton(withTitle: AthenalL10n.tr("End Remote Sessions"))
+                alert.addButton(withTitle: AthenalL10n.tr("Cancel"))
                 NSApp.activate(ignoringOtherApps: true)
                 let response = alert.runModal()
                 if response == .alertSecondButtonReturn {
@@ -329,7 +329,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = .warning
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: AthenalL10n.tr("OK"))
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
