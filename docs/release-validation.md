@@ -16,10 +16,20 @@ Athenal 1.0.0 was validated on 2026-12-15 on an Apple Silicon Mac running macOS
   SHA-256 generation succeed. The DMG mounts and contains the app, Applications
   link, `Installation.txt`, and license files.
 
+## Published release
+
+The `v1.0.0` tag triggered the release workflow, which repeated the test and
+localization gates, built the release, and published the GitHub Release. The
+attached `Athenal-1.0.0.dmg` is 21,045,760 bytes. GitHub's asset digest
+(`sha256:b1a98fb579ce7f2096c7575400c6e57e7e8223401b1fb69ac909886ee56b017d`)
+matches both the attached `.sha256` file and the hash printed by the release
+build.
+
 ## Clean install and UI
 
-- The DMG was installed into `/Applications` and launched. The GUI, Daemon, and
-  Session Host all run from the installed application bundle.
+- A locally built 1.0.0 DMG with the same app code as the published release was
+  installed into `/Applications` and launched. The GUI, Daemon, and Session Host
+  all run from the installed application bundle.
 - A fresh state contains one workspace (`通用`), the local Runner and profile,
   and no test runner, remote session, or snapshot. The default local Session
   opens normally.
