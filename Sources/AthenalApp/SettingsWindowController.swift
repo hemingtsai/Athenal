@@ -12,6 +12,8 @@ final class SettingsNavRowView: NSView {
     private let label: PassthroughLabel
 
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
 
     init(title: String, isSelected: Bool) {
         self.title = title
@@ -68,6 +70,12 @@ final class SettingsNavRowView: NSView {
             AthenalColor.selected.withAlphaComponent(0.5).setFill()
             bounds.fill()
         }
+        if window?.firstResponder === self {
+            AthenalColor.text.setStroke()
+            let focus = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
+            focus.lineWidth = 1
+            focus.stroke()
+        }
     }
 
     override func layout() {
@@ -84,11 +92,31 @@ final class SettingsNavRowView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         onSelect?()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 36, 49, 76:
+            onSelect?()
+        default:
+            super.keyDown(with: event)
+        }
     }
 
     override func accessibilityPerformPress() -> Bool {
         onSelect?()
+        return true
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
         return true
     }
 
