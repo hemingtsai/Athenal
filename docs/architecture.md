@@ -120,7 +120,12 @@ The current development tree implements:
   a missing tmux prints installation guidance in the terminal. The tray Quit
   flow asks separately whether remote tmux sessions should be kept or ended.
   Child processes start with a clean signal environment so SIGWINCH resizes
-  reach ssh, tmux and interactive programs.
+  reach ssh, tmux and interactive programs. Splitting a remote Session
+  inherits the focused pane's remote working directory: the Host asks the
+  remote tmux server for `pane_current_path` over a BatchMode SSH query and
+  uses an absolute result for the new tmux Session. When non-interactive SSH
+  authentication is unavailable the last known path is retained. The Host also
+  tracks OSC 7 in raw terminal output.
 
 Each Session has at most one interactive view, preferring the focused pane.
 That view may send input, terminal responses, and PTY resize requests; other
@@ -130,8 +135,7 @@ Host's bounded replay journal. The binary snapshot protocol remains the next
 step for exact mirror resynchronisation and long-session retention.
 
 Still ahead before 1.0: snapshots/retention (the Host currently keeps a bounded
-in-memory VT replay journal), fresh-snapshot mirror resynchronisation, remote
-working-directory inheritance from the remote shell's OSC 7 reports, multiple
+in-memory VT replay journal), fresh-snapshot mirror resynchronisation, multiple
 windows, Sparkle updates, localisation, bundled fonts and app icon, and the
 signed release pipeline.
 

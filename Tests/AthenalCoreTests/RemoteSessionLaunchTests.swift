@@ -50,4 +50,38 @@ final class RemoteSessionLaunchTests: XCTestCase {
         XCTAssertTrue(command.contains("command -v tmux"))
         XCTAssertTrue(command.contains("TMUX_TMPDIR=/tmp"))
     }
+
+    func testRemoteSplitCarriesAnAbsoluteWorkingDirectory() {
+        let script = RemoteSessionLaunch.remoteScript(
+            sessionID: "session-id",
+            attachOnly: false,
+            workingDirectory: "/srv/with space/it's here",
+        )
+        XCTAssertTrue(script.contains("new-session -d -s \"$SESSION\" -c '/srv/with space/it'\\''s here'"))
+        XCTAssertTrue(script.contains("new-session -d -s \"$SESSION\" >/dev/null 2>&1 || exit 1"))
+    }
+
+    func testRemoteSplitIgnoresRelativeWorkingDirectories() {
+        let script = RemoteSessionLaunch.remoteScript(
+            sessionID: "session-id",
+            attachOnly: false,
+            workingDirectory: "relative/path",
+        )
+        XCTAssertFalse(script.contains("-c '"))
+    }
+
+    func testCwdQueryUsesBatchModeAndTheDedicatedSocket() {
+        let arguments = RemoteSessionLaunch.cwdArguments(
+            sessionID: "session-id",
+            sshTarget: "dev@example.com",
+        )
+        XCTAssertFalse(arguments.contains("-tt"))
+        XCTAssertTrue(arguments.contains("BatchMode=yes"))
+        XCTAssertFalse(arguments.joined(separator: " ").contains("StrictHostKeyChecking=no"))
+        XCTAssertEqual(arguments[arguments.count - 2], "dev@example.com")
+        let command = arguments.last ?? ""
+        XCTAssertTrue(command.contains("tmux -L athenal display-message"))
+        XCTAssertTrue(command.contains("pane_current_path"))
+        XCTAssertTrue(command.contains("athenal-session-id"))
+    }
 }

@@ -62,8 +62,9 @@ recorder, desktop notifications with unread markers, menu-bar counting and
 automatic local zsh and bash 4+ shell integration, and SSH + tmux Runners for
 remote Sessions. Detached remote Sessions are restored after a Host restart or
 a full quit, and the tray Quit flow asks separately whether remote tmux sessions
-should be kept or ended. Workspace state is owned by the Daemon. The remaining
-1.0 work is tracked in the milestones of this repository.
+should be kept or ended, and remote splits inherit the focused remote working
+directory. Workspace state is owned by the Daemon. The remaining 1.0 work is
+tracked in the milestones of this repository.
 
 ## License
 

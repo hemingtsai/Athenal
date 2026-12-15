@@ -11,15 +11,39 @@ enum RemoteSessionLaunch {
         "athenal-\(sessionID.lowercased())"
     }
 
-    static func sshArguments(sessionID: String, sshTarget: String, attachOnly: Bool) -> [String] {
+    static func sshArguments(
+        sessionID: String,
+        sshTarget: String,
+        attachOnly: Bool,
+        workingDirectory: String? = nil,
+    ) -> [String] {
         [
             "-tt",
             "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3",
             "--",
             sshTarget,
-            remoteCommand(sessionID: sessionID, attachOnly: attachOnly),
+            remoteCommand(
+                sessionID: sessionID,
+                attachOnly: attachOnly,
+                workingDirectory: workingDirectory,
+            ),
         ]
+    }
+
+    static func cwdArguments(sessionID: String, sshTarget: String) -> [String] {
+        [
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=4",
+            "--",
+            sshTarget,
+            cwdCommand(sessionID: sessionID),
+        ]
+    }
+
+    static func cwdCommand(sessionID: String) -> String {
+        let environment = "TMUX_TMPDIR=/tmp; export TMUX_TMPDIR; PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; export PATH; "
+        return "\(environment)tmux -L \(tmuxSocketName) display-message -p -t \(tmuxSessionName(for: sessionID)) '#{pane_current_path}'"
     }
 
     static func killArguments(sessionID: String, sshTarget: String) -> [String] {
@@ -37,7 +61,25 @@ enum RemoteSessionLaunch {
         return "\(environment)tmux -L \(tmuxSocketName) kill-session -t \(tmuxSessionName(for: sessionID)) >/dev/null 2>&1"
     }
 
-    static func remoteCommand(sessionID: String, attachOnly: Bool) -> String {
+    static func remoteCommand(
+        sessionID: String,
+        attachOnly: Bool,
+        workingDirectory: String? = nil,
+    ) -> String {
+        let script = remoteScript(
+            sessionID: sessionID,
+            attachOnly: attachOnly,
+            workingDirectory: workingDirectory,
+        )
+        let escaped = script.replacingOccurrences(of: "'", with: "'\\''")
+        return "sh -c '\(escaped)'"
+    }
+
+    static func remoteScript(
+        sessionID: String,
+        attachOnly: Bool,
+        workingDirectory: String? = nil,
+    ) -> String {
         let session = tmuxSessionName(for: sessionID)
         var lines: [String] = [
             "TMUX_TMPDIR=/tmp; export TMUX_TMPDIR",
@@ -50,6 +92,7 @@ enum RemoteSessionLaunch {
             "if tmux -L \(tmuxSocketName) has-session -t \"$SESSION\" 2>/dev/null; then",
             "  tmux -L \(tmuxSocketName) set-option -g status off >/dev/null 2>&1",
             "  tmux -L \(tmuxSocketName) set-option -g default-terminal tmux-256color >/dev/null 2>&1",
+            "  tmux -L \(tmuxSocketName) set-option -g allow-passthrough on >/dev/null 2>&1",
             "  exec tmux -L \(tmuxSocketName) attach-session -t \"$SESSION\"",
             "fi",
         ]
@@ -59,17 +102,31 @@ enum RemoteSessionLaunch {
                 "exit 1",
             ]
         } else {
+            let startDirectory = workingDirectory
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .flatMap { $0.hasPrefix("/") ? shellQuote($0) : nil }
+            if let startDirectory {
+                lines.append(
+                    "tmux -L \(tmuxSocketName) -f /dev/null new-session -d -s \"$SESSION\" -c \(startDirectory) >/dev/null 2>&1 || tmux -L \(tmuxSocketName) -f /dev/null new-session -d -s \"$SESSION\" >/dev/null 2>&1 || exit 1",
+                )
+            } else {
+                lines.append(
+                    "tmux -L \(tmuxSocketName) -f /dev/null new-session -d -s \"$SESSION\" >/dev/null 2>&1 || exit 1",
+                )
+            }
             lines += [
-                "tmux -L \(tmuxSocketName) -f /dev/null new-session -d -s \"$SESSION\" >/dev/null 2>&1 || exit 1",
                 "tmux -L \(tmuxSocketName) set-option -g status off >/dev/null 2>&1",
                 "tmux -L \(tmuxSocketName) set-option -g mouse on >/dev/null 2>&1",
                 "tmux -L \(tmuxSocketName) set-option -g default-terminal tmux-256color >/dev/null 2>&1",
                 "tmux -L \(tmuxSocketName) set-option -g focus-events on >/dev/null 2>&1",
+                "tmux -L \(tmuxSocketName) set-option -g allow-passthrough on >/dev/null 2>&1",
                 "exec tmux -L \(tmuxSocketName) attach-session -t \"$SESSION\"",
             ]
         }
-        let script = lines.joined(separator: "\n")
-        let escaped = script.replacingOccurrences(of: "'", with: "'\\''")
-        return "sh -c '\(escaped)'"
+        return lines.joined(separator: "\n")
+    }
+
+    private static func shellQuote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }

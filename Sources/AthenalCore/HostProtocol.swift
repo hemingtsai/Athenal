@@ -54,6 +54,7 @@ public enum HostOperation {
     public static let setTitle = "setTitle"
     public static let setCwd = "setCwd"
     public static let reconnect = "reconnect"
+    public static let remoteCwd = "remoteCwd"
     public static let end = "end"
     public static let shutdown = "shutdown"
 }
@@ -67,6 +68,7 @@ public enum HostEventName {
     public static let exit = "exit"
     public static let ended = "ended"
     public static let notify = "notify"
+    public static let cwd = "cwd"
     public static let error = "error"
 }
 
@@ -207,6 +209,7 @@ public struct HostEvent: Codable, Sendable {
     public var runtimeMilliseconds: UInt64?
     public var notificationTitle: String?
     public var notificationBody: String?
+    public var cwd: String?
 
     public init(
         event: String,
@@ -223,6 +226,7 @@ public struct HostEvent: Codable, Sendable {
         runtimeMilliseconds: UInt64? = nil,
         notificationTitle: String? = nil,
         notificationBody: String? = nil,
+        cwd: String? = nil,
     ) {
         self.event = event
         self.id = id
@@ -238,6 +242,7 @@ public struct HostEvent: Codable, Sendable {
         self.runtimeMilliseconds = runtimeMilliseconds
         self.notificationTitle = notificationTitle
         self.notificationBody = notificationBody
+        self.cwd = cwd
     }
 }
 

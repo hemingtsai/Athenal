@@ -270,6 +270,14 @@ public final class HostClient: @unchecked Sendable {
         }
     }
 
+    public func remoteCwd(sessionID: String) async throws -> String? {
+        let event = try await request(HostRequest(
+            op: HostOperation.remoteCwd,
+            session: sessionID,
+        ))
+        return event.cwd
+    }
+
     public func endSession(_ sessionID: String) async throws {
         _ = try await request(HostRequest(op: HostOperation.end, session: sessionID))
     }

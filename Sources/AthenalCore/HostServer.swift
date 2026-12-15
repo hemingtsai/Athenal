@@ -30,6 +30,7 @@ private final class HostSession: @unchecked Sendable {
     var subscriptions: [String: HostSubscription] = [:]
     let writeQueue: DispatchQueue
     var notificationScanner = TerminalNotificationScanner()
+    var cwdScanner = TerminalCwdScanner()
 
     init(
         id: String,
@@ -199,6 +200,8 @@ public final class HostServer: @unchecked Sendable {
             handleSetCwd(request, connection)
         case HostOperation.reconnect:
             handleReconnect(request, connection)
+        case HostOperation.remoteCwd:
+            handleRemoteCwd(request, connection)
         case HostOperation.end:
             handleEnd(request, connection)
         case HostOperation.shutdown:
@@ -297,11 +300,17 @@ public final class HostServer: @unchecked Sendable {
                 reply(to: request, on: connection, error: "SSH target cannot contain whitespace.")
                 return
             }
+            let attachOnly = request.remoteAttachOnly ?? false
+            let requestedCwd = request.cwd?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let remoteCwd: String? = attachOnly
+                ? nil
+                : (requestedCwd?.hasPrefix("/") == true ? requestedCwd : nil)
             do {
                 pty = try Self.spawnRemoteSSH(
                     sessionID: id,
                     sshTarget: remoteTarget,
-                    attachOnly: request.remoteAttachOnly ?? false,
+                    attachOnly: attachOnly,
+                    workingDirectory: remoteCwd,
                     columns: cols,
                     rows: rows,
                 )
@@ -310,7 +319,7 @@ public final class HostServer: @unchecked Sendable {
                 return
             }
             title = resolvedRunnerName ?? remoteTarget
-            cwd = "~"
+            cwd = remoteCwd ?? "~"
             shell = RemoteSessionLaunch.sshPath
             arguments = []
         } else {
@@ -447,6 +456,7 @@ public final class HostServer: @unchecked Sendable {
         session.journalTruncated = false
         session.subscriptions.removeAll()
         session.notificationScanner = TerminalNotificationScanner()
+        session.cwdScanner = TerminalCwdScanner()
         let summary = makeSummary(session)
         lock.unlock()
         // The old SSH process has exited and its reader is finished; release
@@ -470,6 +480,7 @@ public final class HostServer: @unchecked Sendable {
         sessionID: String,
         sshTarget: String,
         attachOnly: Bool,
+        workingDirectory: String? = nil,
         columns: Int,
         rows: Int,
     ) throws -> PTYProcess {
@@ -481,6 +492,7 @@ public final class HostServer: @unchecked Sendable {
                 sessionID: sessionID,
                 sshTarget: sshTarget,
                 attachOnly: attachOnly,
+                workingDirectory: workingDirectory,
             ),
             environment: environment,
             columns: columns,
@@ -637,6 +649,86 @@ public final class HostServer: @unchecked Sendable {
         } else {
             reply(to: request, on: connection, error: "Session not found")
         }
+    }
+
+    private func handleRemoteCwd(_ request: HostRequest, _ connection: HostConnection) {
+        guard let sessionID = request.session else {
+            reply(to: request, on: connection, error: "remoteCwd requires a session id")
+            return
+        }
+        lock.lock()
+        guard let session = sessions[sessionID], let target = session.sshTarget else {
+            lock.unlock()
+            reply(to: request, on: connection, error: "Only remote sessions have a remote working directory.")
+            return
+        }
+        let storedCwd = session.cwd
+        lock.unlock()
+
+        let queriedCwd = Self.queryRemoteCwd(sessionID: sessionID, target: target)
+        lock.lock()
+        var changedCwd: String?
+        var summary: HostSessionSummary?
+        if let session = sessions[sessionID] {
+            if let queriedCwd, queriedCwd != session.cwd {
+                session.cwd = queriedCwd
+                changedCwd = queriedCwd
+            }
+            summary = makeSummary(session)
+        }
+        let audience = Array(connections.values)
+        lock.unlock()
+
+        if let changedCwd {
+            let event = HostEvent(event: HostEventName.cwd, session: sessionID, cwd: changedCwd)
+            for connection in audience {
+                connection.send(event)
+            }
+        }
+
+        if let requestID = request.id {
+            connection.send(HostEvent(
+                event: HostEventName.reply,
+                id: requestID,
+                session: sessionID,
+                summary: summary,
+                cwd: queriedCwd ?? storedCwd,
+            ))
+        } else {
+            connection.send(HostEvent(
+                event: HostEventName.session,
+                session: sessionID,
+                summary: summary,
+                cwd: queriedCwd ?? storedCwd,
+            ))
+        }
+    }
+
+    private static func queryRemoteCwd(sessionID: String, target: String) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: RemoteSessionLaunch.sshPath)
+        process.arguments = RemoteSessionLaunch.cwdArguments(sessionID: sessionID, sshTarget: target)
+        let stdout = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0,
+              let output = String(data: data, encoding: .utf8)
+        else { return nil }
+        let path = output
+            .split(separator: "\n")
+            .last
+            .map(String.init)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let path, path.hasPrefix("/") else { return nil }
+        return path
     }
 
     private func handleEnd(_ request: HostRequest, _ connection: HostConnection) {
@@ -876,6 +968,7 @@ public final class HostServer: @unchecked Sendable {
             if count > 0 {
                 let data = Data(buffer[0 ..< count])
                 let notifications = session.notificationScanner.consume(data)
+                let detectedCwds = session.cwdScanner.consume(data)
                 lock.lock()
                 guard sessions[session.id] === session else {
                     lock.unlock()
@@ -887,9 +980,25 @@ public final class HostServer: @unchecked Sendable {
                     session.journal.removeSubrange(0 ..< excess)
                     session.journalTruncated = true
                 }
+                var changedCwd: String?
+                if let cwd = detectedCwds.last, cwd != session.cwd {
+                    session.cwd = cwd
+                    changedCwd = cwd
+                }
                 let subscriptions = Array(session.subscriptions.values)
                 let audience = Array(connections.values)
                 lock.unlock()
+
+                if let changedCwd {
+                    let cwdEvent = HostEvent(
+                        event: HostEventName.cwd,
+                        session: session.id,
+                        cwd: changedCwd,
+                    )
+                    for connection in audience {
+                        connection.send(cwdEvent)
+                    }
+                }
 
                 let event = HostEvent(event: HostEventName.output, session: session.id, data: data)
                 for subscription in subscriptions {

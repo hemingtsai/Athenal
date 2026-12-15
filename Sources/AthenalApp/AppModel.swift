@@ -257,6 +257,16 @@ final class AppModel {
                 publishUnreadCount()
                 notify()
             }
+        case HostEventName.cwd:
+            guard let id = event.session,
+                  let cwd = event.cwd,
+                  !cwd.isEmpty,
+                  var summary = sessions[id],
+                  summary.cwd != cwd
+            else { return }
+            summary.cwd = cwd
+            sessions[id] = summary
+            notify()
         case HostEventName.notify:
             handleNotificationEvent(event)
         case HostEventName.error:
@@ -413,10 +423,14 @@ final class AppModel {
         if let remoteTarget = focusedSummary.sshTarget, !remoteTarget.isEmpty {
             // The focused Session pinned its remote target; the new split joins
             // the same host rather than following a later Runner edit.
+            let queriedCwd = try? await host.remoteCwd(sessionID: focusedPane.sessionID)
+            let inheritedCwd = (queriedCwd ?? focusedSummary.cwd)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             summary = try await createRemoteHostSession(
                 runnerID: focusedSummary.runnerID.flatMap(UUID.init(uuidString:)),
                 runnerName: focusedSummary.runnerName ?? remoteTarget,
                 sshTarget: remoteTarget,
+                cwd: inheritedCwd.hasPrefix("/") ? inheritedCwd : nil,
             )
         } else {
             let cwd = cwd(forSession: focusedPane.sessionID)
@@ -618,10 +632,11 @@ final class AppModel {
         runnerName: String,
         sshTarget: String,
         remoteAttachOnly: Bool = false,
+        cwd: String? = nil,
     ) async throws -> HostSessionSummary {
         let summary = try await host.createSession(
             id: UUID(),
-            cwd: nil,
+            cwd: cwd,
             shell: nil,
             arguments: nil,
             environment: nil,
