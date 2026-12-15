@@ -148,13 +148,8 @@ views of the same Session render read-only. A non-focused split pane still owns
 the size of its distinct Session. Today mirrored panes attach through the
 Host's bounded replay journal and ended local Sessions persist a final-screen
 snapshot. A binary terminal snapshot format for exact mirror resynchronisation
-and long-session retention remains ahead.
-
-Still ahead before 1.0: the accessibility and performance pass and final
-installation/cleanup; CI and release packaging are covered by the release
-workflows. A Host-side terminal snapshot format with per-view backpressure for
-exact mirror resynchronisation and periodic snapshots for crash recovery remain
-post-1.0 refinements.
+and long-session retention, with per-view backpressure, remains a post-1.0
+refinement.
 
 ## Localization
 
@@ -187,6 +182,12 @@ publishes a GitHub Release. The disk image contains an Applications link,
 `Installation.txt` with the Gatekeeper flow for ad-hoc-signed builds, and the
 project and third-party license files. The release workflow requires
 `contents: write`; the regular CI job is read-only.
+
+## Validation
+
+The 1.0 validation record in [release-validation.md](release-validation.md)
+covers the automated gates, localization, accessibility and performance pass,
+DMG packaging, and clean installation.
 
 ## Repository and release
 

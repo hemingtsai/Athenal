@@ -1,5 +1,7 @@
 # Athenal
 
+[![CI](https://github.com/hemingtsai/Athenal/actions/workflows/ci.yml/badge.svg)](https://github.com/hemingtsai/Athenal/actions/workflows/ci.yml)
+
 A native macOS terminal for local and remote sessions, built on
 [libghostty](https://ghostty.org/).
 
@@ -11,11 +13,13 @@ installed on the remote host.
 
 ## Status
 
-Athenal is under active development towards its 1.0 release. The repository is
-public from day one; a feature is considered complete only when it is
-implemented, tested, documented, and passes the release gates.
+Athenal 1.0 is available from
+[GitHub Releases](https://github.com/hemingtsai/Athenal/releases/latest). The
+repository is public from day one; a feature is considered complete only when
+it is implemented, tested, documented, and passes the release gates.
 
 - Minimum macOS: 26
+- Architecture: Apple Silicon (arm64)
 - Toolchain: Xcode 27 / Swift 6.4
 - Terminal core and renderer: libghostty (GhosttyKit)
 - Remote: system `ssh` + `tmux`
@@ -69,7 +73,8 @@ directory. Noto Serif SC and IBM Plex Mono are bundled for the interface,
 identifiers and terminal, with a custom icon and terminal palette. The
 interface, settings, dialogs, Daemon menus, and terminal notifications are
 available in English and Simplified Chinese. Workspace state is owned by the
-Daemon. The remaining 1.0 work is tracked in the milestones of this repository.
+Daemon. Release validation is recorded in
+[docs/release-validation.md](docs/release-validation.md).
 
 ## Development checks
 
