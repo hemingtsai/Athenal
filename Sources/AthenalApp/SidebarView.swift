@@ -439,9 +439,11 @@ final class SidebarView: NSView {
         )
         footerDot.frame = NSRect(x: 13, y: footerY + (AthenalMetrics.sidebarFooterHeight - 6) / 2, width: 6, height: 6)
         footerLabel.sizeToFit()
+        // Match the status bar's optical centering for its mono labels.
+        let footerTextOffset: CGFloat = -2.5
         footerLabel.frame = NSRect(
             x: 25,
-            y: footerY + (AthenalMetrics.sidebarFooterHeight - footerLabel.frame.height) / 2,
+            y: footerY + (AthenalMetrics.sidebarFooterHeight - footerLabel.frame.height) / 2 + footerTextOffset,
             width: max(0, width - 34),
             height: footerLabel.frame.height,
         )

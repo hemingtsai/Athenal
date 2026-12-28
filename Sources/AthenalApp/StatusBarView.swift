@@ -67,11 +67,16 @@ final class StatusBarView: NSView {
     override func layout() {
         super.layout()
         let height = bounds.height
+        // A label's frame is taller than its ink. These offsets optically center
+        // the mono labels and the smaller tilde in the serif path label on the
+        // same line as the status dot.
+        let monoTextOffset: CGFloat = -2.5
+        let cwdTextOffset: CGFloat = -0.5
         dotView.frame = NSRect(x: 12, y: (height - 6) / 2, width: 6, height: 6)
         runnerLabel.sizeToFit()
         runnerLabel.frame = NSRect(
             x: 24,
-            y: (height - runnerLabel.frame.height) / 2,
+            y: (height - runnerLabel.frame.height) / 2 + monoTextOffset,
             width: min(runnerLabel.frame.width, 220),
             height: runnerLabel.frame.height,
         )
@@ -79,7 +84,7 @@ final class StatusBarView: NSView {
         let sizeWidth = min(sizeLabel.frame.width, 80)
         sizeLabel.frame = NSRect(
             x: bounds.width - sizeWidth - 12,
-            y: (height - sizeLabel.frame.height) / 2,
+            y: (height - sizeLabel.frame.height) / 2 + monoTextOffset,
             width: sizeWidth,
             height: sizeLabel.frame.height,
         )
@@ -87,7 +92,7 @@ final class StatusBarView: NSView {
         let cwdRight = sizeLabel.frame.minX - 16
         cwdLabel.frame = NSRect(
             x: cwdX,
-            y: (height - 16) / 2,
+            y: (height - 16) / 2 + cwdTextOffset,
             width: max(0, cwdRight - cwdX),
             height: 16,
         )

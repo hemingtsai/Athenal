@@ -153,7 +153,7 @@ enum AthenalMetrics {
     static let statusBarHeight: CGFloat = 22
     static let paneHeaderHeight: CGFloat = 24
     static let sidebarHeaderHeight: CGFloat = 34
-    static let sidebarFooterHeight: CGFloat = 28
+    static let sidebarFooterHeight: CGFloat = 22
     static let workspaceRowHeight: CGFloat = 30
     static let sessionRowHeight: CGFloat = 26
 }
