@@ -68,6 +68,8 @@
 "End Remote Sessions" = "End Remote Sessions";
 "End Session" = "End Session";
 "End Session?" = "End Session?";
+"End Sessions" = "End Sessions";
+"End Sessions?" = "End Sessions?";
 "End Session…" = "End Session…";
 "Ended local sessions keep a final-screen replay." = "Ended local sessions keep a final-screen replay.";
 "Enter an SSH target for this runner." = "Enter an SSH target for this runner.";
@@ -149,6 +151,8 @@
 "Remote Sessions" = "Remote Sessions";
 "Remove" = "Remove";
 "Remove Session?" = "Remove Session?";
+"Remove Sessions" = "Remove Sessions";
+"Remove Sessions?" = "Remove Sessions?";
 "Remove profile" = "Remove profile";
 "Remove runner" = "Remove runner";
 "Rename" = "Rename";
@@ -210,7 +214,9 @@
 "This ends %d local terminal session(s). Their final screens are kept in Closed Sessions. You will be asked about remote sessions next." = "This ends %d local terminal session(s). Their final screens are kept in Closed Sessions. You will be asked about remote sessions next.";
 "This ends the remote tmux session when it can be reached and closes every view of this Session. Local files on the remote host are unchanged." = "This ends the remote tmux session when it can be reached and closes every view of this Session. Local files on the remote host are unchanged.";
 "This remote session is already connected." = "This remote session is already connected.";
+"This removes these Sessions and their saved final screens." = "This removes these Sessions and their saved final screens.";
 "This removes this Session and its saved final screen." = "This removes this Session and its saved final screen.";
+"This terminates running processes, removes these Sessions, and closes every view of them. Remote tmux sessions are ended when their host can be reached." = "This terminates running processes, removes these Sessions, and closes every view of them. Remote tmux sessions are ended when their host can be reached.";
 "This terminates the running process, removes this Session, and closes every view of it." = "This terminates the running process, removes this Session, and closes every view of it.";
 "Toggle Sidebar" = "Toggle Sidebar";
 "Toggle sidebar" = "Toggle sidebar";

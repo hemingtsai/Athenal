@@ -97,7 +97,9 @@ public final class HostServer: @unchecked Sendable {
     private var connections: [String: HostConnection] = [:]
     private let listenerFD: Int32
     private let acceptQueue = DispatchQueue(label: "app.athenal.host.accept", qos: .userInitiated)
+    private let titleQueue = DispatchQueue(label: "app.athenal.host.title", qos: .utility)
     private let listenerPath: String
+    private var titleTimer: DispatchSourceTimer?
     private var stopped = false
 
     public init(
@@ -111,6 +113,7 @@ public final class HostServer: @unchecked Sendable {
     }
 
     public func start() {
+        startTitleMonitor()
         acceptQueue.async { [weak self] in
             self?.acceptLoop()
         }
@@ -125,6 +128,8 @@ public final class HostServer: @unchecked Sendable {
         stopped = true
         let openSessions = Array(sessions.values)
         let openConnections = Array(connections.values)
+        let timer = titleTimer
+        titleTimer = nil
         let now = Date()
         let snapshots = openSessions.compactMap { session -> LocalSessionSnapshot? in
             guard session.sshTarget == nil, session.isRunning else { return nil }
@@ -139,6 +144,7 @@ public final class HostServer: @unchecked Sendable {
         connections.removeAll()
         lock.unlock()
 
+        timer?.cancel()
         for snapshot in snapshots {
             _ = try? snapshotStore.save(snapshot)
         }
@@ -482,9 +488,8 @@ public final class HostServer: @unchecked Sendable {
                 reply(to: request, on: connection, error: error.localizedDescription)
                 return
             }
-            title = (localCwd as NSString).lastPathComponent.isEmpty
-                ? (localShell as NSString).lastPathComponent
-                : (localCwd as NSString).lastPathComponent
+            let shellName = (localShell as NSString).lastPathComponent
+            title = shellName.isEmpty ? "zsh" : shellName
             cwd = localCwd
             shell = localShell
             arguments = localArguments
@@ -1080,6 +1085,61 @@ public final class HostServer: @unchecked Sendable {
     private static func runtimeMilliseconds(createdAt: Date, exitAt: Date?) -> UInt64 {
         let elapsed = (exitAt ?? Date()).timeIntervalSince(createdAt)
         return UInt64(max(0, elapsed) * 1000)
+    }
+
+    // MARK: - Automatic Session titles
+
+    private func startTitleMonitor() {
+        let timer = DispatchSource.makeTimerSource(queue: titleQueue)
+        timer.schedule(
+            deadline: .now() + .milliseconds(250),
+            repeating: .milliseconds(250),
+            leeway: .milliseconds(60),
+        )
+        timer.setEventHandler { [weak self] in
+            self?.refreshForegroundTitles()
+        }
+
+        lock.lock()
+        guard !stopped else {
+            lock.unlock()
+            return
+        }
+        titleTimer?.cancel()
+        titleTimer = timer
+        lock.unlock()
+        timer.resume()
+    }
+
+    private func refreshForegroundTitles() {
+        var changes: [(session: String, title: String)] = []
+        lock.lock()
+        if !stopped {
+            for session in sessions.values {
+                guard session.isRunning,
+                      !session.isRemote,
+                      let masterFD = session.pty?.masterFD,
+                      let name = ForegroundProcessName.name(forForegroundOf: masterFD),
+                      session.title != name
+                else { continue }
+                session.title = name
+                changes.append((session.id, name))
+            }
+        }
+        let audience = changes.isEmpty ? [] : Array(connections.values)
+        lock.unlock()
+        guard !changes.isEmpty, !audience.isEmpty else { return }
+
+        for change in changes {
+            let event = HostEvent(
+                event: HostEventName.title,
+                session: change.session,
+                title: change.title,
+            )
+            for connection in audience {
+                connection.send(event)
+            }
+        }
     }
 
     private func makeSummary(_ session: HostSession) -> HostSessionSummary {

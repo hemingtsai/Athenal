@@ -78,4 +78,20 @@ final class HostProtocolTests: XCTestCase {
         XCTAssertEqual(decoded.op, HostOperation.shutdown)
         XCTAssertEqual(decoded.killRemoteSessions, true)
     }
+
+    func testTitleEventRoundTrip() throws {
+        let event = HostEvent(
+            event: HostEventName.title,
+            session: "session-1",
+            title: "sleep",
+        )
+        let frame = try HostWire.encode(event)
+        var reader = HostFrameReader()
+        reader.append(frame)
+        let body = try XCTUnwrap(try reader.nextFrame())
+        let decoded = try HostWire.decode(HostEvent.self, from: body)
+        XCTAssertEqual(decoded.event, HostEventName.title)
+        XCTAssertEqual(decoded.session, "session-1")
+        XCTAssertEqual(decoded.title, "sleep")
+    }
 }

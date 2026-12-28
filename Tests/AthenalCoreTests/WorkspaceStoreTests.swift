@@ -141,4 +141,22 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(loaded.sessionTitles["session-2"], "生产环境")
         XCTAssertEqual(loaded.version, 7)
     }
+
+    func testReferencedSessionIDsDeduplicateMirroredPanes() {
+        let first = AthenalPane(sessionID: "session-1")
+        let mirror = AthenalPane(sessionID: "session-1")
+        let second = AthenalPane(sessionID: "session-2")
+        let tab = AthenalTab(
+            panes: [first, mirror, second],
+            layout: .split(
+                id: UUID(),
+                axis: .horizontal,
+                ratio: 0.5,
+                first: .pane(first.id),
+                second: .pane(second.id),
+            ),
+        )
+
+        XCTAssertEqual(tab.referencedSessionIDs, ["session-1", "session-2"])
+    }
 }

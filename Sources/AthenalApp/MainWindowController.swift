@@ -81,7 +81,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         contentView.titlebar.onToggleSidebar = { [weak self] in self?.toggleSidebar() }
         contentView.titlebar.onNewSession = { [weak self] in self?.createNewSession(in: nil) }
         contentView.titlebar.onSelectTab = { [weak self] id in self?.model.selectTab(id) }
-        contentView.titlebar.onCloseTab = { [weak self] id in self?.model.closeTab(id) }
+        contentView.titlebar.onCloseTab = { [weak self] id in self?.requestCloseTab(id) }
+        contentView.titlebar.onRenameTab = { [weak self] id in self?.renameSession(inTab: id) }
 
         contentView.sidebar.onSelectWorkspace = { [weak self] id in self?.model.selectWorkspace(id) }
         contentView.sidebar.onToggleWorkspace = { [weak self] id in self?.model.toggleWorkspaceExpanded(id) }
@@ -136,7 +137,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func closeTabAction(_ sender: Any?) {
         if let active = model.activeTabID {
-            model.closeTab(active)
+            requestCloseTab(active)
         }
     }
 
@@ -335,9 +336,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             rows: summary.rows,
             authoritative: pane.id == model.activePaneID,
         )
-        controller.onTitleChange = { [weak self] title in
-            self?.model.updateTitle(sessionID: pane.sessionID, title: title)
-        }
         controller.onCwdChange = { [weak self] cwd in
             self?.model.updateCwd(sessionID: pane.sessionID, cwd: cwd)
         }
@@ -694,29 +692,64 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func confirmEndActiveSession() {
-        guard let window,
-              let sessionID = model.activeSessionID,
-              let summary = model.session(sessionID)
+    private func requestCloseTab(_ tabID: UUID) {
+        guard let tab = model.tab(withID: tabID) else { return }
+        let sessionIDs = tab.referencedSessionIDs
+        guard !sessionIDs.isEmpty else {
+            model.closeTab(tabID)
+            return
+        }
+        confirmEndSessions(sessionIDs)
+    }
+
+    private func renameSession(inTab tabID: UUID) {
+        guard let tab = model.tab(withID: tabID),
+              let pane = tab.panes.first(where: { $0.id == tab.focusedPaneID }) ?? tab.panes.first
         else { return }
+        model.selectTab(tabID)
+        promptForRenameSession(pane.sessionID)
+    }
+
+    private func confirmEndActiveSession() {
+        guard let sessionID = model.activeSessionID else { return }
+        confirmEndSessions([sessionID])
+    }
+
+    private func confirmEndSessions(_ sessionIDs: [String]) {
+        guard let window else { return }
+        let liveSessionIDs = sessionIDs.filter { model.session($0) != nil }
+        let summaries = liveSessionIDs.compactMap { model.session($0) }
+        guard !summaries.isEmpty else { return }
+
         let alert = NSAlert()
         alert.alertStyle = .warning
-        let isLocalClosedSession = summary.sshTarget == nil && !summary.isRunning
-        alert.messageText = isLocalClosedSession ? L10n.tr("Remove Session?") : L10n.tr("End Session?")
-        if summary.sshTarget != nil {
-            alert.informativeText = L10n.tr("This ends the remote tmux session when it can be reached and closes every view of this Session. Local files on the remote host are unchanged.")
-        } else if summary.isRunning {
-            alert.informativeText = L10n.tr("This terminates the running process, removes this Session, and closes every view of it.")
+        let primaryTitle: String
+        if summaries.count == 1, let summary = summaries.first {
+            let isLocalClosedSession = summary.sshTarget == nil && !summary.isRunning
+            alert.messageText = isLocalClosedSession ? L10n.tr("Remove Session?") : L10n.tr("End Session?")
+            if summary.sshTarget != nil {
+                alert.informativeText = L10n.tr("This ends the remote tmux session when it can be reached and closes every view of this Session. Local files on the remote host are unchanged.")
+            } else if summary.isRunning {
+                alert.informativeText = L10n.tr("This terminates the running process, removes this Session, and closes every view of it.")
+            } else {
+                alert.informativeText = L10n.tr("This removes this Session and its saved final screen.")
+            }
+            primaryTitle = isLocalClosedSession ? L10n.tr("Remove") : L10n.tr("End Session")
         } else {
-            alert.informativeText = L10n.tr("This removes this Session and its saved final screen.")
+            let allLocalClosed = summaries.allSatisfy { $0.sshTarget == nil && !$0.isRunning }
+            alert.messageText = allLocalClosed ? L10n.tr("Remove Sessions?") : L10n.tr("End Sessions?")
+            alert.informativeText = allLocalClosed
+                ? L10n.tr("This removes these Sessions and their saved final screens.")
+                : L10n.tr("This terminates running processes, removes these Sessions, and closes every view of them. Remote tmux sessions are ended when their host can be reached.")
+            primaryTitle = allLocalClosed ? L10n.tr("Remove Sessions") : L10n.tr("End Sessions")
         }
-        alert.addButton(withTitle: isLocalClosedSession ? L10n.tr("Remove") : L10n.tr("End Session"))
+        alert.addButton(withTitle: primaryTitle)
         alert.addButton(withTitle: L10n.tr("Cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             Task { @MainActor [weak self] in
                 do {
-                    try await self?.model.endSession(sessionID)
+                    try await self?.model.endSessions(liveSessionIDs)
                 } catch {
                     self?.presentError(error.localizedDescription)
                 }

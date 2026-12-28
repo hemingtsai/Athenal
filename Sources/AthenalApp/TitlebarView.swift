@@ -14,6 +14,7 @@ final class TitlebarTabView: NSView {
     }
     var onSelect: (() -> Void)?
     var onClose: (() -> Void)?
+    var onRename: (() -> Void)?
 
     private var hovered = false
     private var trackingArea: NSTrackingArea?
@@ -116,9 +117,27 @@ final class TitlebarTabView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         if (isActive || hovered), closeButtonRect.insetBy(dx: -4, dy: -4).contains(point) {
             onClose?()
+        } else if event.clickCount == 2 {
+            onRename?()
         } else {
             onSelect?()
         }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        let rename = NSMenuItem(
+            title: L10n.tr("Rename Session…"),
+            action: #selector(renamePressed),
+            keyEquivalent: "",
+        )
+        rename.target = self
+        menu.addItem(rename)
+        return menu
+    }
+
+    @objc private func renamePressed() {
+        onRename?()
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -138,6 +157,7 @@ final class TitlebarView: NSView {
     var onNewSession: (() -> Void)?
     var onSelectTab: ((UUID) -> Void)?
     var onCloseTab: ((UUID) -> Void)?
+    var onRenameTab: ((UUID) -> Void)?
     var onRenameWorkspace: (() -> Void)?
 
     private let toggleButton = athenalSymbolButton(
@@ -220,6 +240,7 @@ final class TitlebarView: NSView {
             )
             view.onSelect = { [weak self] in self?.onSelectTab?(tab.id) }
             view.onClose = { [weak self] in self?.onCloseTab?(tab.id) }
+            view.onRename = { [weak self] in self?.onRenameTab?(tab.id) }
             addSubview(view)
             return view
         }
@@ -235,13 +256,19 @@ final class TitlebarView: NSView {
         slashLabel.sizeToFit()
         workspaceLabel.sizeToFit()
 
-        toggleButton.frame = NSRect(x: 78, y: 6, width: 26, height: 26)
+        let controlSize: CGFloat = 26
+        let controlY = ((bounds.height - controlSize) / 2).rounded()
+        toggleButton.frame = NSRect(x: 78, y: controlY, width: controlSize, height: controlSize)
 
         let brandX: CGFloat = 112
         let brandSize = brandLabel.frame.size
+        // Noto Serif SC has a tall ascender; compensate for the ink sitting
+        // above the geometric center of its NSTextField so the title shares
+        // the traffic lights' and sidebar button's visual center line.
+        let brandOpticalOffset: CGFloat = 4.5
         brandLabel.frame = NSRect(
             x: brandX,
-            y: (titleCenterY - brandSize.height / 2).rounded(),
+            y: (titleCenterY - brandSize.height / 2).rounded() + brandOpticalOffset,
             width: brandSize.width,
             height: brandSize.height,
         )
@@ -256,14 +283,20 @@ final class TitlebarView: NSView {
         )
 
         let workspaceSize = workspaceLabel.frame.size
+        let contentOpticalOffset: CGFloat = 1
         workspaceLabel.frame = NSRect(
             x: slashLabel.frame.maxX + 8,
-            y: (titleCenterY - workspaceSize.height / 2).rounded(),
+            y: (titleCenterY - workspaceSize.height / 2).rounded() + contentOpticalOffset,
             width: min(workspaceSize.width, 180),
             height: workspaceSize.height,
         )
 
-        newSessionButton.frame = NSRect(x: width - 38, y: 6, width: 26, height: 26)
+        newSessionButton.frame = NSRect(
+            x: width - 38,
+            y: controlY,
+            width: controlSize,
+            height: controlSize,
+        )
 
         let tabsStart = workspaceLabel.frame.maxX + 22
         let tabsEnd = newSessionButton.frame.minX - 12
@@ -284,7 +317,7 @@ final class TitlebarView: NSView {
             let proposed = max(76, floor(preferred[index] * scale))
             let remainingCount = count - index - 1
             let width = min(proposed, max(76, tabsEnd - x - CGFloat(remainingCount) * 2))
-            view.frame = NSRect(x: x, y: 5, width: width, height: 28)
+            view.frame = NSRect(x: x, y: (bounds.height - 28) / 2, width: width, height: 28)
             x += width + 2
         }
     }

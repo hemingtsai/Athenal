@@ -148,7 +148,7 @@ enum AthenalFont {
 }
 
 enum AthenalMetrics {
-    static let titlebarHeight: CGFloat = 38
+    static let titlebarHeight: CGFloat = 32
     static let sidebarWidth: CGFloat = 200
     static let statusBarHeight: CGFloat = 22
     static let paneHeaderHeight: CGFloat = 24

@@ -72,7 +72,6 @@ final class TerminalPaneController: NSViewController,
         builder.withCustom("keybind", "super+k=clear_screen")
     }
 
-    var onTitleChange: ((String) -> Void)?
     var onCwdChange: ((String) -> Void)?
     var onGridSizeChange: ((Int, Int) -> Void)?
     var onCloseRequest: (() -> Void)?
@@ -192,7 +191,9 @@ final class TerminalPaneController: NSViewController,
     // MARK: - TerminalSurface delegates
 
     func terminalDidChangeTitle(_ title: String) {
-        onTitleChange?(title)
+        // Session titles are owned by the Host's foreground-process tracking;
+        // shell-provided titles such as the working directory must not replace
+        // them. User-chosen display names live in the Daemon state document.
     }
 
     func terminalDidResize(_ size: TerminalGridMetrics) {

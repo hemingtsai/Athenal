@@ -113,6 +113,15 @@ final class AppModel {
         selectedWorkspace?.tabs ?? []
     }
 
+    func tab(withID id: UUID) -> AthenalTab? {
+        for workspace in state.workspaces {
+            if let tab = workspace.tabs.first(where: { $0.id == id }) {
+                return tab
+            }
+        }
+        return nil
+    }
+
     func session(_ id: String) -> HostSessionSummary? {
         sessions[id]
     }
@@ -268,6 +277,16 @@ final class AppModel {
                 publishUnreadCount()
                 notify()
             }
+        case HostEventName.title:
+            guard let id = event.session,
+                  let title = event.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !title.isEmpty,
+                  var summary = sessions[id],
+                  summary.title != title
+            else { return }
+            summary.title = title
+            sessions[id] = summary
+            notify()
         case HostEventName.cwd:
             guard let id = event.session,
                   let cwd = event.cwd,
@@ -737,6 +756,12 @@ final class AppModel {
         try await host.endSession(sessionID)
     }
 
+    func endSessions(_ sessionIDs: [String]) async throws {
+        for sessionID in sessionIDs {
+            try await host.endSession(sessionID)
+        }
+    }
+
     func runnerDisplayName(forSession sessionID: String) -> String {
         guard let summary = sessions[sessionID] else { return L10n.tr("Local") }
         if summary.sshTarget == nil {
@@ -787,14 +812,6 @@ final class AppModel {
     }
 
     // MARK: - Terminal metadata
-
-    func updateTitle(sessionID: String, title: String) {
-        guard var summary = sessions[sessionID], summary.title != title else { return }
-        summary.title = title
-        sessions[sessionID] = summary
-        host.setTitle(sessionID: sessionID, title: title)
-        notify()
-    }
 
     /// Stores a user-visible Session name without changing the terminal's
     /// runtime title. Entering the current terminal title again clears the

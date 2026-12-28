@@ -70,6 +70,7 @@ public enum HostEventName {
     public static let ended = "ended"
     public static let notify = "notify"
     public static let cwd = "cwd"
+    public static let title = "title"
     public static let error = "error"
 }
 
@@ -220,6 +221,7 @@ public struct HostEvent: Codable, Sendable {
     public var notificationTitle: String?
     public var notificationBody: String?
     public var cwd: String?
+    public var title: String?
 
     public init(
         event: String,
@@ -237,6 +239,7 @@ public struct HostEvent: Codable, Sendable {
         notificationTitle: String? = nil,
         notificationBody: String? = nil,
         cwd: String? = nil,
+        title: String? = nil,
     ) {
         self.event = event
         self.id = id
@@ -253,6 +256,7 @@ public struct HostEvent: Codable, Sendable {
         self.notificationTitle = notificationTitle
         self.notificationBody = notificationBody
         self.cwd = cwd
+        self.title = title
     }
 }
 

@@ -151,6 +151,13 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
         return panes.first?.id
     }
 
+    /// Distinct Sessions represented by this tab. Mirrored panes share one
+    /// Session, while split panes may belong to different Sessions.
+    public var referencedSessionIDs: [String] {
+        var seen = Set<String>()
+        return panes.map(\.sessionID).filter { seen.insert($0).inserted }
+    }
+
     public func pane(for sessionID: String) -> AthenalPane? {
         panes.first { $0.sessionID == sessionID }
     }

@@ -68,6 +68,8 @@
 "End Remote Sessions" = "结束远程会话";
 "End Session" = "结束会话";
 "End Session?" = "结束会话？";
+"End Sessions" = "结束多个会话";
+"End Sessions?" = "结束多个会话？";
 "End Session…" = "结束会话…";
 "Ended local sessions keep a final-screen replay." = "已结束的本地会话会保留最终画面回放。";
 "Enter an SSH target for this runner." = "请为此运行器输入 SSH 目标。";
@@ -149,6 +151,8 @@
 "Remote Sessions" = "远程会话";
 "Remove" = "移除";
 "Remove Session?" = "移除会话？";
+"Remove Sessions" = "移除多个会话";
+"Remove Sessions?" = "移除多个会话？";
 "Remove profile" = "移除配置";
 "Remove runner" = "移除运行器";
 "Rename" = "重命名";
@@ -210,7 +214,9 @@
 "This ends %d local terminal session(s). Their final screens are kept in Closed Sessions. You will be asked about remote sessions next." = "将结束 %d 个本地终端会话。最终画面会保留在“关闭的会话”中。接下来会询问远程会话。";
 "This ends the remote tmux session when it can be reached and closes every view of this Session. Local files on the remote host are unchanged." = "如果能够连接，将结束远端 tmux 会话并关闭此会话的所有视图。远程主机上的本地文件不会受到影响。";
 "This remote session is already connected." = "此远程会话已连接。";
+"This removes these Sessions and their saved final screens." = "这会移除这些会话及其保存的最终屏幕。";
 "This removes this Session and its saved final screen." = "这将移除该会话及其保存的最终画面。";
+"This terminates running processes, removes these Sessions, and closes every view of them. Remote tmux sessions are ended when their host can be reached." = "这会终止正在运行的进程，移除这些会话并关闭它们的全部视图。远程 tmux 会话会在其主机可连接时结束。";
 "This terminates the running process, removes this Session, and closes every view of it." = "这将终止正在运行的进程，移除该会话，并关闭它的所有视图。";
 "Toggle Sidebar" = "切换边栏";
 "Toggle sidebar" = "切换边栏";
