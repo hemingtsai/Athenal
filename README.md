@@ -64,8 +64,9 @@ GUI while local Sessions keep running.
 
 The development app currently includes the custom Athenal window shell, a
 Workspace → Screen → Session sidebar, titlebar Screen tabs, split panes with
-draggable dividing lines and same-Screen pane reordering, left/right/up/down
-splits, mirrored pane views, per-Runner accent colors, a detached per-user
+draggable dividing lines, same-Screen pane reordering with edge docking that
+can switch between horizontal and vertical layouts, left/right/up/down splits,
+mirrored pane views, per-Runner accent colors, a detached per-user
 Session Host, a
 menu-bar Daemon, local profiles with shell, environment, working-directory and
 startup-command fields, a Settings window, Launch at Login control, a searchable

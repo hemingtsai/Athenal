@@ -131,8 +131,11 @@ The current development tree implements:
   and a confirmed Quit that ends local sessions, retains their closed-session
   history, and asks separately about remote sessions;
 - binary split trees with draggable dividers, left/right/above/below insertion,
-  pane headers that appear only in split Screens, drag-to-swap reordering within
-  one Screen, focus transfer, and mirrored panes of one Session. Close View
+  pane headers that appear only in split Screens, and directional pane dragging
+  within one Screen: dropping on the center swaps positions, while dropping on
+  the top, bottom, left, or right side re-docks the pane there and can change
+  the split orientation. Focus transfer and mirrored panes of one Session are
+  preserved. Close View
   detaches one pane; closing a Screen (including its × button) ends every
   Session shown in it and removes their other views;
 - existing Sessions can move between Screens in the same Workspace without
