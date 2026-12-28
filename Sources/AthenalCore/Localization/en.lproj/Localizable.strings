@@ -123,6 +123,7 @@
 "Minimize" = "Minimize";
 "Mirror Pane Down" = "Mirror Pane Down";
 "Mirror Pane Right" = "Mirror Pane Right";
+"Move to Current Screen" = "Move to Current Screen";
 "Name" = "Name";
 "Name the new workspace." = "Name the new workspace.";
 "Navigate" = "Navigate";

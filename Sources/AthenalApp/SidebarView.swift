@@ -1,6 +1,10 @@
 import AppKit
 import AthenalCore
 
+extension NSPasteboard.PasteboardType {
+    static let athenalSidebarSession = NSPasteboard.PasteboardType("app.athenal.sidebar-session")
+}
+
 struct SidebarSessionItem {
     let id: String
     let title: String
@@ -219,15 +223,19 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
 @MainActor
 final class SidebarScreenRowView: SidebarBaseRowView {
     let screenID: UUID?
+    let workspaceID: UUID
     var onToggle: (() -> Void)?
+    var onDropSession: ((String) -> Void)?
 
     private let isBackground: Bool
+    private var isDropTarget = false
     private let disclosureButton: NSButton
     private let titleLabel: PassthroughLabel
     private let countLabel: PassthroughLabel
 
     init(
         screenID: UUID?,
+        workspaceID: UUID,
         title: String,
         sessionCount: Int,
         isExpanded: Bool,
@@ -236,6 +244,7 @@ final class SidebarScreenRowView: SidebarBaseRowView {
         isBackground: Bool = false,
     ) {
         self.screenID = screenID
+        self.workspaceID = workspaceID
         self.isBackground = isBackground
         let symbol = NSImage(
             systemSymbolName: isExpanded ? "chevron.down" : "chevron.right",
@@ -275,6 +284,9 @@ final class SidebarScreenRowView: SidebarBaseRowView {
                 ? L10n.fmt("Background, %d sessions", sessionCount)
                 : L10n.fmt("Screen %@, %d sessions", title, sessionCount),
         )
+        if screenID != nil {
+            registerForDraggedTypes([.athenalSidebarSession])
+        }
     }
 
     @available(*, unavailable)
@@ -284,6 +296,69 @@ final class SidebarScreenRowView: SidebarBaseRowView {
 
     @objc private func togglePressed() {
         onToggle?()
+    }
+
+    private func draggedSessionID(from sender: NSDraggingInfo) -> String? {
+        guard let screenID,
+              let payload = sender.draggingPasteboard.string(forType: .athenalSidebarSession)
+        else { return nil }
+        let parts = payload.split(separator: "|", maxSplits: 1)
+        guard parts.count == 2,
+              let draggedWorkspaceID = UUID(uuidString: String(parts[0])),
+              draggedWorkspaceID == workspaceID
+        else { return nil }
+        let sessionID = String(parts[1])
+        return sessionID.isEmpty ? nil : sessionID
+    }
+
+    private func setDropTarget(_ active: Bool) {
+        guard isDropTarget != active else { return }
+        isDropTarget = active
+        needsDisplay = true
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let valid = draggedSessionID(from: sender) != nil
+        setDropTarget(valid)
+        return valid ? .move : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let valid = draggedSessionID(from: sender) != nil
+        setDropTarget(valid)
+        return valid ? .move : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        setDropTarget(false)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        draggedSessionID(from: sender) != nil
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let sessionID = draggedSessionID(from: sender) else {
+            setDropTarget(false)
+            return false
+        }
+        setDropTarget(false)
+        onDropSession?(sessionID)
+        return true
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        setDropTarget(false)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if isDropTarget {
+            AthenalColor.text.setStroke()
+            let border = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
+            border.lineWidth = 2
+            border.stroke()
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -317,15 +392,22 @@ final class SidebarScreenRowView: SidebarBaseRowView {
 }
 
 @MainActor
-final class SidebarSessionRowView: SidebarBaseRowView {
+final class SidebarSessionRowView: SidebarBaseRowView, NSDraggingSource {
+    let workspaceID: UUID
     let sessionID: String
     private let isRunning: Bool
     private let hasUnread: Bool
     private let titleLabel: PassthroughLabel
     private let runnerLabel: PassthroughLabel
     var onRename: (() -> Void)?
+    var onMoveToCurrentScreen: (() -> Void)?
+    var canMoveToCurrentScreen = false
+    private var dragStartPoint: NSPoint?
+    private var isDragging = false
+    private var didDrag = false
 
     init(
+        workspaceID: UUID,
         sessionID: String,
         title: String,
         isRunning: Bool,
@@ -334,6 +416,7 @@ final class SidebarSessionRowView: SidebarBaseRowView {
         accent: AthenalRunnerAccent? = nil,
         isSelected: Bool,
     ) {
+        self.workspaceID = workspaceID
         self.sessionID = sessionID
         self.isRunning = isRunning
         self.hasUnread = hasUnread
@@ -373,6 +456,15 @@ final class SidebarSessionRowView: SidebarBaseRowView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
+        let move = NSMenuItem(
+            title: L10n.tr("Move to Current Screen"),
+            action: #selector(moveToCurrentScreenPressed),
+            keyEquivalent: "",
+        )
+        move.target = self
+        move.isEnabled = canMoveToCurrentScreen
+        menu.addItem(move)
+        menu.addItem(.separator())
         let rename = NSMenuItem(
             title: L10n.tr("Rename Session…"),
             action: #selector(renamePressed),
@@ -383,8 +475,63 @@ final class SidebarSessionRowView: SidebarBaseRowView {
         return menu
     }
 
+    @objc private func moveToCurrentScreenPressed() {
+        onMoveToCurrentScreen?()
+    }
+
     @objc private func renamePressed() {
         onRename?()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragStartPoint = convert(event.locationInWindow, from: nil)
+        isDragging = false
+        didDrag = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard !isDragging, let dragStartPoint else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard hypot(point.x - dragStartPoint.x, point.y - dragStartPoint.y) >= 4 else { return }
+        isDragging = true
+        didDrag = true
+
+        let item = NSPasteboardItem()
+        item.setString(
+            "\(workspaceID.uuidString)|\(sessionID)",
+            forType: .athenalSidebarSession,
+        )
+        let draggingItem = NSDraggingItem(pasteboardWriter: item)
+        let snapshot = NSImage(size: bounds.size)
+        snapshot.lockFocus()
+        draw(bounds)
+        snapshot.unlockFocus()
+        draggingItem.setDraggingFrame(bounds, contents: snapshot)
+        beginDraggingSession(with: [draggingItem], event: event, source: self)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if !didDrag {
+            onSelect?()
+        }
+        dragStartPoint = nil
+        isDragging = false
+    }
+
+    func draggingSession(
+        _ session: NSDraggingSession,
+        sourceOperationMaskFor context: NSDraggingContext,
+    ) -> NSDragOperation {
+        context == .withinApplication ? .move : []
+    }
+
+    func draggingSession(
+        _ session: NSDraggingSession,
+        endedAt screenPoint: NSPoint,
+        operation: NSDragOperation,
+    ) {
+        dragStartPoint = nil
+        isDragging = false
     }
 
     override func layout() {
@@ -433,6 +580,8 @@ final class SidebarView: NSView {
     var onDeleteWorkspace: ((UUID) -> Void)?
     var onNewSession: ((UUID) -> Void)?
     var onRenameSession: ((String) -> Void)?
+    var onMoveSession: ((String, UUID, UUID) -> Void)?
+    var onMoveSessionToCurrentScreen: ((String, UUID) -> Void)?
 
     private let headerLabel = PassthroughLabel(
         text: L10n.tr("WORKSPACES"),
@@ -510,6 +659,9 @@ final class SidebarView: NSView {
 
         for workspace in items {
             let workspaceSelected = workspace.id == selectedWorkspaceID
+            let currentTargetScreen = workspaceSelected
+                ? workspace.screens.first(where: { !$0.isBackground && $0.id == selectedScreenID })
+                : nil
             let workspaceRow = SidebarWorkspaceRowView(
                 workspaceID: workspace.id,
                 name: workspace.name,
@@ -532,6 +684,7 @@ final class SidebarView: NSView {
                     && screen.id == selectedScreenID
                 let screenRow = SidebarScreenRowView(
                     screenID: screen.id,
+                    workspaceID: workspace.id,
                     title: screen.title,
                     sessionCount: screen.sessions.count,
                     isExpanded: screen.isExpanded,
@@ -542,6 +695,9 @@ final class SidebarView: NSView {
                 if let screenID = screen.id {
                     screenRow.onSelect = { [weak self] in self?.onSelectScreen?(screenID) }
                     screenRow.onToggle = { [weak self] in self?.onToggleScreen?(screenID) }
+                    screenRow.onDropSession = { [weak self] sessionID in
+                        self?.onMoveSession?(sessionID, screenID, workspace.id)
+                    }
                 }
                 documentView.addSubview(screenRow)
                 rows.append(screenRow)
@@ -549,6 +705,7 @@ final class SidebarView: NSView {
                 guard screen.isExpanded else { continue }
                 for session in screen.sessions {
                     let sessionRow = SidebarSessionRowView(
+                        workspaceID: workspace.id,
                         sessionID: session.id,
                         title: session.title,
                         isRunning: session.isRunning,
@@ -561,6 +718,11 @@ final class SidebarView: NSView {
                         self?.onSelectSession?(session.id, screen.id)
                     }
                     sessionRow.onRename = { [weak self] in self?.onRenameSession?(session.id) }
+                    sessionRow.canMoveToCurrentScreen = currentTargetScreen != nil
+                        && !(currentTargetScreen?.sessions.contains(where: { $0.id == session.id }) ?? true)
+                    sessionRow.onMoveToCurrentScreen = { [weak self] in
+                        self?.onMoveSessionToCurrentScreen?(session.id, workspace.id)
+                    }
                     documentView.addSubview(sessionRow)
                     rows.append(sessionRow)
                 }

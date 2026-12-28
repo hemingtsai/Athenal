@@ -399,6 +399,57 @@ public struct AthenalWorkspace: Codable, Sendable, Equatable, Identifiable {
         return selectedTab.panes.first { $0.id == paneID }
     }
 
+    /// Moves an existing Session's view into another Screen in this Workspace.
+    /// The Session keeps running; only its pane placement changes. A Session
+    /// already present in the target Screen is focused instead of duplicated.
+    @discardableResult
+    public mutating func moveSession(
+        _ sessionID: String,
+        toScreen targetScreenID: UUID,
+    ) -> Bool {
+        guard let targetIndex = tabs.firstIndex(where: { $0.id == targetScreenID }),
+              !tabs[targetIndex].panes.isEmpty
+        else { return false }
+
+        if let existing = tabs[targetIndex].pane(for: sessionID) {
+            tabs[targetIndex].selectedPaneID = existing.id
+            selectedTabID = targetScreenID
+            isExpanded = true
+            return true
+        }
+
+        let targetTab = tabs[targetIndex]
+        guard let focusedPaneID = targetTab.focusedPaneID ?? targetTab.panes.first?.id else {
+            return false
+        }
+        var updatedTarget = targetTab
+        let newPane = AthenalPane(sessionID: sessionID)
+        guard updatedTarget.split(
+            paneID: focusedPaneID,
+            placement: .right,
+            with: newPane,
+        ) else { return false }
+
+        var updatedTabs: [AthenalTab] = []
+        for (index, tab) in tabs.enumerated() {
+            if index == targetIndex {
+                updatedTabs.append(updatedTarget)
+                continue
+            }
+            var cleaned = tab
+            for pane in tab.panes where pane.sessionID == sessionID {
+                cleaned.removePane(pane.id)
+            }
+            if !cleaned.panes.isEmpty {
+                updatedTabs.append(cleaned)
+            }
+        }
+        tabs = updatedTabs
+        selectedTabID = targetScreenID
+        isExpanded = true
+        return true
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, name, sortOrder, sessionIDs, tabs, selectedTabID, isExpanded, createdAt
         case openTabIDs

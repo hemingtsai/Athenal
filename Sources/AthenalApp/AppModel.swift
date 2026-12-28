@@ -637,6 +637,31 @@ final class AppModel {
         return false
     }
 
+    /// Places an existing Session into a Screen of the same Workspace. The
+    /// Host process is untouched; the Session is removed from its previous
+    /// Screen view and focused in the target Screen.
+    @discardableResult
+    func moveSession(
+        _ sessionID: String,
+        toScreen screenID: UUID,
+        inWorkspace workspaceID: UUID,
+    ) -> Bool {
+        guard sessions[sessionID] != nil,
+              let workspaceIndex = state.workspaces.firstIndex(where: { $0.id == workspaceID })
+        else { return false }
+        var workspace = state.workspaces[workspaceIndex]
+        guard workspace.moveSession(sessionID, toScreen: screenID) else { return false }
+        state.workspaces[workspaceIndex] = workspace
+        state.selectedWorkspaceID = workspaceID
+        let cleared = clearUnreadForSelectedTab()
+        persist()
+        notify()
+        if cleared {
+            publishUnreadCount()
+        }
+        return true
+    }
+
     func closeTab(_ tabID: UUID) {
         guard let workspaceIndex = selectedWorkspaceIndex,
               let position = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == tabID })

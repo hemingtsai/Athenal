@@ -102,6 +102,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         contentView.sidebar.onDeleteWorkspace = { [weak self] id in self?.promptForDeleteWorkspace(id) }
         contentView.sidebar.onNewSession = { [weak self] id in self?.createNewSession(in: id) }
         contentView.sidebar.onRenameSession = { [weak self] id in self?.promptForRenameSession(id) }
+        contentView.sidebar.onMoveSession = { [weak self] sessionID, screenID, workspaceID in
+            guard let self else { return }
+            self.model.moveSession(sessionID, toScreen: screenID, inWorkspace: workspaceID)
+            self.scheduleFocus()
+        }
+        contentView.sidebar.onMoveSessionToCurrentScreen = { [weak self] sessionID, workspaceID in
+            guard let self, let targetScreenID = self.model.activeTabID else { return }
+            self.model.moveSession(
+                sessionID,
+                toScreen: targetScreenID,
+                inWorkspace: workspaceID,
+            )
+            self.scheduleFocus()
+        }
     }
 
     override func showWindow(_ sender: Any?) {

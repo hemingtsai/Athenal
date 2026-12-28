@@ -123,6 +123,7 @@
 "Minimize" = "最小化";
 "Mirror Pane Down" = "向下镜像窗格";
 "Mirror Pane Right" = "向右镜像窗格";
+"Move to Current Screen" = "移动到当前 Screen";
 "Name" = "名称";
 "Name the new workspace." = "输入新工作区的名称。";
 "Navigate" = "导航";

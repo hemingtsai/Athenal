@@ -285,4 +285,51 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(state.selectedWorkspaceID, state.workspaces.first?.id)
         XCTAssertEqual(state.workspaces.first?.tabs.count, 0)
     }
+
+    func testMovingExistingSessionMergesScreensWithoutCreatingPaneTwice() {
+        let firstScreen = AthenalTab(sessionID: "session-1")
+        let secondScreen = AthenalTab(sessionID: "session-2")
+        var workspace = AthenalWorkspace(
+            name: "Work",
+            sessionIDs: ["session-1", "session-2"],
+            tabs: [firstScreen, secondScreen],
+            selectedTabID: secondScreen.id,
+        )
+
+        XCTAssertTrue(workspace.moveSession("session-2", toScreen: firstScreen.id))
+        XCTAssertEqual(workspace.tabs.count, 1)
+        let merged = workspace.tabs[0]
+        XCTAssertEqual(merged.id, firstScreen.id)
+        XCTAssertEqual(merged.panes.map(\.sessionID), ["session-1", "session-2"])
+        XCTAssertEqual(workspace.selectedTabID, firstScreen.id)
+        XCTAssertEqual(merged.selectedPaneID, merged.panes.last?.id)
+        if case let .split(_, axis, ratio, first, second) = merged.layout {
+            XCTAssertEqual(axis, .horizontal)
+            XCTAssertEqual(ratio, 0.5)
+            XCTAssertEqual(first.paneIDs, [merged.panes[0].id])
+            XCTAssertEqual(second.paneIDs, [merged.panes[1].id])
+        } else {
+            XCTFail("Expected the moved Session to be added as a split pane")
+        }
+
+        let focusedBefore = merged.panes.first?.id
+        XCTAssertTrue(workspace.moveSession("session-1", toScreen: firstScreen.id))
+        XCTAssertEqual(workspace.tabs[0].panes.count, 2)
+        XCTAssertEqual(workspace.tabs[0].selectedPaneID, focusedBefore)
+    }
+
+    func testMovingBackgroundSessionAddsPaneToExistingScreen() {
+        let screen = AthenalTab(sessionID: "session-1")
+        var workspace = AthenalWorkspace(
+            name: "Work",
+            sessionIDs: ["session-1", "session-2"],
+            tabs: [screen],
+            selectedTabID: screen.id,
+        )
+
+        XCTAssertTrue(workspace.moveSession("session-2", toScreen: screen.id))
+        XCTAssertEqual(workspace.tabs.count, 1)
+        XCTAssertEqual(workspace.tabs[0].panes.map(\.sessionID), ["session-1", "session-2"])
+        XCTAssertEqual(workspace.tabs[0].selectedPaneID, workspace.tabs[0].panes.last?.id)
+    }
 }
