@@ -27,6 +27,19 @@ public enum HostProcess {
             return client
         }
 
+        // Prepare and, when upgrading, migrate the runtime directory before
+        // deciding that no Host exists. A migrated live Host must be reused;
+        // launching a second one would replace its listener and strand every
+        // Session that the first Host still owns.
+        do {
+            try HostPaths.ensureRuntimeDirectory()
+        } catch {
+            throw HostProcessError.startFailed(error.localizedDescription)
+        }
+        if let client = try? HostClient() {
+            return client
+        }
+
         let executable = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
 
         let process = Process()

@@ -5,6 +5,8 @@ public enum HostSocketError: Error, LocalizedError, Sendable {
     case pathTooLong(String)
     case system(String, Int32)
     case peerNotUser(uid_t)
+    case unsafeRuntimeDirectory(String)
+    case addressInUse(String)
 
     public var errorDescription: String? {
         switch self {
@@ -14,12 +16,21 @@ public enum HostSocketError: Error, LocalizedError, Sendable {
             AthenalL10n.fmt("%@ failed: %@", operation, String(cString: strerror(code)))
         case let .peerNotUser(uid):
             AthenalL10n.fmt("Rejected a local connection from uid %d.", Int(uid))
+        case let .unsafeRuntimeDirectory(path):
+            AthenalL10n.fmt("Refusing to use an unsafe Athenal runtime directory: %@", path)
+        case let .addressInUse(path):
+            AthenalL10n.fmt("An Athenal service is already listening at %@.", path)
         }
     }
 }
 
 public enum HostPaths {
     public static var runtimeDirectoryURL: URL {
+        privateTemporaryDirectoryURL()
+            .appendingPathComponent("athenal-\(getuid())", isDirectory: true)
+    }
+
+    static var legacyRuntimeDirectoryURL: URL {
         URL(fileURLWithPath: "/tmp", isDirectory: true)
             .appendingPathComponent("athenal-\(getuid())", isDirectory: true)
     }
@@ -49,13 +60,114 @@ public enum HostPaths {
     }
 
     public static func ensureRuntimeDirectory() throws {
-        let url = runtimeDirectoryURL
-        try FileManager.default.createDirectory(
-            at: url,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700],
+        try ensureRuntimeDirectory(
+            at: runtimeDirectoryURL,
+            migratingLegacyAt: legacyRuntimeDirectoryURL,
         )
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+    }
+
+    static func ensureRuntimeDirectory(
+        at url: URL,
+        migratingLegacyAt legacy: URL? = nil,
+    ) throws {
+        let path = url.path
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+        )
+
+        if let fd = openDirectory(path) {
+            defer { close(fd) }
+            try validateRuntimeDirectory(fd: fd, path: path)
+            return
+        }
+
+        let openError = errno
+        guard openError == ENOENT else {
+            if openError == ENOTDIR || openError == ELOOP {
+                throw HostSocketError.unsafeRuntimeDirectory(path)
+            }
+            throw HostSocketError.system("open(\(path))", openError)
+        }
+
+        if let legacy {
+            try migrateLegacyRuntimeDirectory(from: legacy, to: url)
+        }
+
+        if mkdir(path, 0o700) != 0 {
+            let mkdirError = errno
+            guard mkdirError == EEXIST else {
+                throw HostSocketError.system("mkdir(\(path))", mkdirError)
+            }
+        }
+
+        guard let fd = openDirectory(path) else {
+            let error = errno
+            if error == ENOTDIR || error == ELOOP {
+                throw HostSocketError.unsafeRuntimeDirectory(path)
+            }
+            throw HostSocketError.system("open(\(path))", error)
+        }
+        defer { close(fd) }
+        try validateRuntimeDirectory(fd: fd, path: path)
+    }
+
+    private static func privateTemporaryDirectoryURL() -> URL {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+        let length = confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count)
+        if length > 0, length <= buffer.count {
+            let path = String(
+                decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) },
+                as: UTF8.self,
+            )
+            if !path.isEmpty {
+                return URL(fileURLWithPath: path, isDirectory: true)
+            }
+        }
+        return URL(
+            fileURLWithPath: NSTemporaryDirectory(),
+            isDirectory: true,
+        )
+    }
+
+    private static func openDirectory(_ path: String) -> Int32? {
+        let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        return fd >= 0 ? fd : nil
+    }
+
+    private static func validateRuntimeDirectory(fd: Int32, path: String) throws {
+        var info = stat()
+        guard fstat(fd, &info) == 0 else {
+            throw HostSocketError.system("fstat(\(path))", errno)
+        }
+        guard (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR),
+              info.st_uid == getuid()
+        else {
+            throw HostSocketError.unsafeRuntimeDirectory(path)
+        }
+        guard fchmod(fd, 0o700) == 0 else {
+            throw HostSocketError.system("fchmod(\(path))", errno)
+        }
+    }
+
+    private static func migrateLegacyRuntimeDirectory(from legacy: URL, to destination: URL) throws {
+        var info = stat()
+        guard lstat(legacy.path, &info) == 0,
+              (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR),
+              info.st_uid == getuid(),
+              (info.st_mode & 0o077) == 0
+        else { return }
+
+        if rename(legacy.path, destination.path) != 0 {
+            let error = errno
+            // Another process may have migrated first, or removed the legacy
+            // directory. In both cases the normal create/validate path below
+            // decides whether the destination is usable.
+            if error == ENOENT || error == EEXIST {
+                return
+            }
+            throw HostSocketError.system("rename(\(legacy.path))", error)
+        }
     }
 
     public static func ensureSupportDirectory() throws {
@@ -84,7 +196,7 @@ public enum HostSocket {
     }
 
     public static func listen(at path: String) throws -> Int32 {
-        try? FileManager.default.removeItem(atPath: path)
+        try removeStaleListenerIfNeeded(at: path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw HostSocketError.system("socket", errno) }
         var keepAlive: Int32 = 1
@@ -113,6 +225,17 @@ public enum HostSocket {
     }
 
     public static func connect(at path: String) throws -> Int32 {
+        let fd = try connectRaw(at: path)
+        do {
+            try checkPeerIsCurrentUser(fd)
+        } catch {
+            close(fd)
+            throw error
+        }
+        return fd
+    }
+
+    private static func connectRaw(at path: String) throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw HostSocketError.system("socket", errno) }
         var keepAlive: Int32 = 1
@@ -131,6 +254,37 @@ public enum HostSocket {
             throw HostSocketError.system("connect(\(path))", code)
         }
         return fd
+    }
+
+    private static func removeStaleListenerIfNeeded(at path: String) throws {
+        var info = stat()
+        guard lstat(path, &info) == 0 else {
+            if errno == ENOENT { return }
+            throw HostSocketError.system("lstat(\(path))", errno)
+        }
+        guard (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFSOCK),
+              info.st_uid == getuid()
+        else {
+            throw HostSocketError.unsafeRuntimeDirectory(path)
+        }
+
+        let probe: Int32
+        do {
+            probe = try connectRaw(at: path)
+        } catch let error as HostSocketError {
+            if case let .system(_, code) = error,
+               code == ECONNREFUSED || code == ECONNRESET
+            {
+                try FileManager.default.removeItem(atPath: path)
+                return
+            }
+            if case let .system(_, code) = error, code == ENOENT {
+                return
+            }
+            throw error
+        }
+        close(probe)
+        throw HostSocketError.addressInUse(path)
     }
 
     public static func accept(from listener: Int32) throws -> Int32 {

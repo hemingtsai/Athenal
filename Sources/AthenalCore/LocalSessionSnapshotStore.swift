@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A final-screen snapshot for a local Session. Remote Sessions keep running
@@ -92,6 +93,27 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
             totalBytes: 256 * 1024 * 1024,
             perSessionBytes: 4 * 1024 * 1024,
         )
+
+        /// Applies the same bounds as the Host settings UI. Both the saved
+        /// startup policy and live policy updates go through this so they
+        /// cannot disagree.
+        public static func policy(
+            retentionDays: Int,
+            totalMegabytes: Int,
+            perSessionMegabytes: Int,
+        ) -> Limits {
+            let retentionDays = max(1, min(retentionDays, 3650))
+            let totalMegabytes = max(8, min(totalMegabytes, 1_000_000))
+            let perSessionMegabytes = max(
+                1,
+                min(perSessionMegabytes, totalMegabytes, 64),
+            )
+            return Limits(
+                retentionInterval: TimeInterval(retentionDays) * 24 * 60 * 60,
+                totalBytes: totalMegabytes * 1024 * 1024,
+                perSessionBytes: perSessionMegabytes * 1024 * 1024,
+            )
+        }
     }
 
     private static let metadataVersion = 1
@@ -133,7 +155,10 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
 
         var limited = snapshot
         if limited.journal.count > currentLimits.perSessionBytes {
-            limited.journal = limited.journal.suffix(currentLimits.perSessionBytes)
+            limited.journal = TerminalJournalTail.trim(
+                limited.journal,
+                maxBytes: currentLimits.perSessionBytes,
+            ).data
             limited.journalTruncated = true
         }
 
@@ -155,6 +180,7 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
             rows: limited.rows,
             journalBytes: limited.journal.count,
             journalTruncated: limited.journalTruncated,
+            journalDigest: Self.digest(limited.journal),
         )
         let metadataData = try JSONEncoder().encode(metadata)
         let dataURL = binaryURL(for: limited.sessionID)
@@ -183,7 +209,10 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
             var metadata = entry.metadata
             var journal = data
             if journal.count > currentLimits.perSessionBytes {
-                journal = journal.suffix(currentLimits.perSessionBytes)
+                journal = TerminalJournalTail.trim(
+                    journal,
+                    maxBytes: currentLimits.perSessionBytes,
+                ).data
                 metadata.journalTruncated = true
             }
             snapshots.append(LocalSessionSnapshot(
@@ -212,6 +241,15 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
         guard UUID(uuidString: sessionID) != nil else { return }
         lock.lock()
         defer { lock.unlock() }
+        let metaURL = metadataURL(for: sessionID)
+        if let data = try? Data(contentsOf: metaURL),
+           let version = try? metadataVersion(in: data),
+           version < 1 || version > Self.metadataVersion
+        {
+            // Preserve documents written by a newer format. They may be
+            // readable after an application update.
+            return
+        }
         try removeFilesLocked(sessionID: sessionID)
     }
 
@@ -277,16 +315,26 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
             let metaURL = metadataURL(for: sessionID)
             let dataURL = binaryURL(for: sessionID)
             guard let metaData = try? Data(contentsOf: metaURL),
-                  let metadata = try? JSONDecoder().decode(Metadata.self, from: metaData),
-                  metadata.version == Self.metadataVersion,
-                  metadata.sessionID == sessionID,
-                  fileManager.fileExists(atPath: dataURL.path),
-                  let size = try? dataURL.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                  let version = try? metadataVersion(in: metaData)
             else {
-                // A corrupt or incomplete pair is not restorable. Remove it so
-                // it cannot occupy the quota forever.
-                try? fileManager.removeItem(at: metaURL)
-                try? fileManager.removeItem(at: dataURL)
+                quarantinePairLocked(sessionID: sessionID)
+                continue
+            }
+            guard version >= 1, version <= Self.metadataVersion else {
+                // Unknown metadata versions are left in place future updates
+                // may restore them. Do not count or prune them as current.
+                knownBinaryNames.insert("\(sessionID).bin")
+                continue
+            }
+            guard let metadata = try? JSONDecoder().decode(Metadata.self, from: metaData),
+                  metadata.sessionID == sessionID,
+                  let data = try? Data(contentsOf: dataURL),
+                  metadata.journalBytes == data.count,
+                  metadata.journalDigest.map({ $0 == Self.digest(data) }) ?? true
+            else {
+                // Keep unreadable pairs for manual recovery instead of
+                // silently deleting history.
+                quarantinePairLocked(sessionID: sessionID)
                 continue
             }
             knownBinaryNames.insert("\(sessionID).bin")
@@ -295,14 +343,66 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
                 metadata: metadata,
                 dataURL: dataURL,
                 metaURL: metaURL,
-                dataBytes: size ?? 0,
+                dataBytes: data.count,
             ))
         }
-        // Orphan payloads without metadata are never listed.
+        // Orphan payloads without usable metadata are never listed, but are
+        // preserved in the recovery directory rather than deleted.
         for name in names where name.hasSuffix(".bin") && !knownBinaryNames.contains(name) {
-            try? fileManager.removeItem(at: directoryURL.appendingPathComponent(name))
+            quarantineFileLocked(directoryURL.appendingPathComponent(name))
         }
         return entries
+    }
+
+    private func metadataVersion(in data: Data) throws -> Int {
+        struct VersionProbe: Decodable {
+            var version: Int
+        }
+        return try JSONDecoder().decode(VersionProbe.self, from: data).version
+    }
+
+    private static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data)
+            .map { String(format: "%02x", $0) }
+            .joined()
+    }
+
+    private var recoveryDirectoryURL: URL {
+        directoryURL.appendingPathComponent("Recovery", isDirectory: true)
+    }
+
+    private func quarantinePairLocked(sessionID: String) {
+        let stamp = "\(sessionID)-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))"
+        quarantineFileLocked(metadataURL(for: sessionID), baseName: stamp)
+        quarantineFileLocked(binaryURL(for: sessionID), baseName: stamp)
+    }
+
+    private func quarantineFileLocked(_ url: URL, baseName: String? = nil) {
+        guard fileManager.fileExists(atPath: url.path) else { return }
+        do {
+            try fileManager.createDirectory(
+                at: recoveryDirectoryURL,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700],
+            )
+            try? fileManager.setAttributes(
+                [.posixPermissions: 0o700],
+                ofItemAtPath: recoveryDirectoryURL.path,
+            )
+            let name: String
+            if let baseName {
+                name = "\(baseName).\(url.pathExtension)"
+            } else {
+                name = "\(url.deletingPathExtension().lastPathComponent)-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8)).\(url.pathExtension)"
+            }
+            try fileManager.moveItem(
+                at: url,
+                to: recoveryDirectoryURL.appendingPathComponent(name),
+            )
+        } catch {
+            // Recovery is best-effort; a failed move must not make the
+            // snapshot directory unreadable.
+        }
     }
 
     private func pruneLocked(now: Date) throws -> Set<String> {
@@ -351,5 +451,6 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
         let rows: Int
         let journalBytes: Int
         var journalTruncated: Bool
+        let journalDigest: String?
     }
 }

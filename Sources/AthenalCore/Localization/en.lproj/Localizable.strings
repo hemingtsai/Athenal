@@ -24,6 +24,7 @@
 "Add remote runner" = "Add remote runner";
 "Already using the default shortcuts." = "Already using the default shortcuts.";
 "Amber" = "Amber";
+"An Athenal service is already listening at %@." = "An Athenal service is already listening at %@.";
 "Application" = "Application";
 "Application behavior and the background service." = "Application behavior and the background service.";
 "Approve the Athenal background item in System Settings before it can start at login." = "Approve the Athenal background item in System Settings before it can start at login.";
@@ -68,6 +69,7 @@
 "Command Palette" = "Command Palette";
 "Command finished in %@." = "Command finished in %@.";
 "Copy" = "Copy";
+"Could not clean up a new Session after its destination was closed: %@" = "Could not clean up a new Session after its destination was closed: %@";
 "Could not find the Athenal Session Host executable." = "Could not find the Athenal Session Host executable.";
 "Could not save workspace state: %@" = "Could not save workspace state: %@";
 "Could not start the Session Host: %@" = "Could not start the Session Host: %@";
@@ -143,6 +145,7 @@
 "Notifications" = "Notifications";
 "Notify when a background command finishes or a terminal sends an alert." = "Notify when a background command finishes or a terminal sends an alert.";
 "OK" = "OK";
+"older history trimmed" = "older history trimmed";
 "One KEY=VALUE per line. Lines starting with # are ignored." = "One KEY=VALUE per line. Lines starting with # are ignored.";
 "One profile must be the default." = "One profile must be the default.";
 "Only disconnected remote sessions can be reconnected." = "Only disconnected remote sessions can be reconnected.";
@@ -171,6 +174,7 @@
 "Quit Athenal…" = "Quit Athenal…";
 "Reconnect Session" = "Reconnect Session";
 "Red" = "Red";
+"Refusing to use an unsafe Athenal runtime directory: %@" = "Refusing to use an unsafe Athenal runtime directory: %@";
 "Rejected a local connection from uid %d." = "Rejected a local connection from uid %d.";
 "Remote %d" = "Remote %d";
 "Remote Sessions" = "Remote Sessions";
@@ -234,6 +238,7 @@
 "The Athenal background service did not answer in time." = "The Athenal background service did not answer in time.";
 "The Athenal background service did not start." = "The Athenal background service did not start.";
 "The Athenal background service disconnected." = "The Athenal background service disconnected.";
+"The Athenal workspace state uses version %d, but this version supports up to version %d. Update Athenal before opening it." = "The Athenal workspace state uses version %d, but this version supports up to version %d. Update Athenal before opening it.";
 "The PTY exec helper is missing at %@." = "The PTY exec helper is missing at %@.";
 "The Session Host connection closed." = "The Session Host connection closed.";
 "The Session Host did not answer in time." = "The Session Host did not answer in time.";

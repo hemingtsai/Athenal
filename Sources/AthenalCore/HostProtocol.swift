@@ -161,6 +161,7 @@ public struct HostSessionSummary: Codable, Sendable, Equatable {
     public var exitSignal: Int32?
     public var exitAt: Date?
     public var journalBytes: Int
+    public var journalTruncated: Bool?
     public var runnerID: String?
     public var runnerName: String?
     public var sshTarget: String?
@@ -180,6 +181,7 @@ public struct HostSessionSummary: Codable, Sendable, Equatable {
         exitSignal: Int32? = nil,
         exitAt: Date? = nil,
         journalBytes: Int = 0,
+        journalTruncated: Bool? = nil,
         runnerID: String? = nil,
         runnerName: String? = nil,
         sshTarget: String? = nil,
@@ -198,6 +200,7 @@ public struct HostSessionSummary: Codable, Sendable, Equatable {
         self.exitSignal = exitSignal
         self.exitAt = exitAt
         self.journalBytes = journalBytes
+        self.journalTruncated = journalTruncated
         self.runnerID = runnerID
         self.runnerName = runnerName
         self.sshTarget = sshTarget

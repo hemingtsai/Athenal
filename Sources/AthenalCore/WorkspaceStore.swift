@@ -547,6 +547,7 @@ public struct AthenalWorkspace: Codable, Sendable, Equatable, Identifiable {
 /// optional per-Session display titles, local profiles, runners, and settings.
 /// Ended-session snapshots will move to their own bounded store.
 public struct AthenalUIState: Codable, Sendable, Equatable {
+    public static let currentVersion = 8
     public var version: Int
     public var workspaces: [AthenalWorkspace]
     public var selectedWorkspaceID: UUID?
@@ -557,7 +558,7 @@ public struct AthenalUIState: Codable, Sendable, Equatable {
     public var sessionTitles: [String: String]
 
     public init(
-        version: Int = 8,
+        version: Int = AthenalUIState.currentVersion,
         workspaces: [AthenalWorkspace] = [],
         selectedWorkspaceID: UUID? = nil,
         profiles: [AthenalProfile] = [],
@@ -644,8 +645,33 @@ public struct AthenalUIState: Codable, Sendable, Equatable {
     }
 }
 
+public enum AthenalWorkspaceStoreError: Error, LocalizedError, Sendable {
+    case futureVersion(found: Int, supported: Int)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .futureVersion(found, supported):
+            AthenalL10n.fmt(
+                "The Athenal workspace state uses version %d, but this version supports up to version %d. Update Athenal before opening it.",
+                found,
+                supported,
+            )
+        }
+    }
+}
+
 public struct AthenalWorkspaceStore: Sendable {
     public let fileURL: URL
+
+    public var backupURL: URL {
+        let directory = fileURL.deletingLastPathComponent()
+        let name = fileURL.deletingPathExtension().lastPathComponent
+        return directory.appendingPathComponent("\(name).backup.json")
+    }
+
+    public var recoveryDirectoryURL: URL {
+        fileURL.deletingLastPathComponent().appendingPathComponent("Recovery", isDirectory: true)
+    }
 
     public init(fileURL: URL? = nil) {
         if let fileURL {
@@ -656,31 +682,109 @@ public struct AthenalWorkspaceStore: Sendable {
     }
 
     public func load() throws -> AthenalUIState? {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            return nil
+        let fileManager = FileManager.default
+        if fileManager.fileExists(atPath: fileURL.path) {
+            do {
+                let data = try Data(contentsOf: fileURL)
+                return try decode(data)
+            } catch let error as AthenalWorkspaceStoreError {
+                throw error
+            } catch {
+                try quarantine(fileURL)
+            }
         }
-        let data = try Data(contentsOf: fileURL)
+
+        if fileManager.fileExists(atPath: backupURL.path) {
+            do {
+                let data = try Data(contentsOf: backupURL)
+                let state = try decode(data)
+                // Restore a valid last-known-good document so later saves have
+                // the same starting point as the running Daemon.
+                try? writeStateData(data, to: fileURL)
+                return state
+            } catch let error as AthenalWorkspaceStoreError {
+                throw error
+            } catch {
+                try quarantine(backupURL)
+            }
+        }
+        return nil
+    }
+
+    public func save(_ state: AthenalUIState) throws {
+        guard state.version <= AthenalUIState.currentVersion else {
+            throw AthenalWorkspaceStoreError.futureVersion(
+                found: state.version,
+                supported: AthenalUIState.currentVersion,
+            )
+        }
+        if let existing = try? Data(contentsOf: fileURL),
+           let version = try? versionNumber(in: existing),
+           version > AthenalUIState.currentVersion
+        {
+            throw AthenalWorkspaceStoreError.futureVersion(
+                found: version,
+                supported: AthenalUIState.currentVersion,
+            )
+        }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(state)
+        // The backup is written first so a failed main-file write still
+        // leaves a complete copy of the attempted state.
+        try writeStateData(data, to: backupURL)
+        try writeStateData(data, to: fileURL)
+    }
+
+    private func decode(_ data: Data) throws -> AthenalUIState {
+        let version = try versionNumber(in: data)
+        guard version <= AthenalUIState.currentVersion else {
+            throw AthenalWorkspaceStoreError.futureVersion(
+                found: version,
+                supported: AthenalUIState.currentVersion,
+            )
+        }
         var state = try JSONDecoder().decode(AthenalUIState.self, from: data)
-        if state.version < 8 {
-            state.version = 8
+        if state.version < AthenalUIState.currentVersion {
+            state.version = AthenalUIState.currentVersion
         }
         return state
     }
 
-    public func save(_ state: AthenalUIState) throws {
+    private func versionNumber(in data: Data) throws -> Int {
+        struct VersionProbe: Decodable {
+            var version: Int?
+        }
+        return try JSONDecoder().decode(VersionProbe.self, from: data).version ?? 1
+    }
+
+    private func writeStateData(_ data: Data, to url: URL) throws {
         let directory = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700],
         )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(state)
-        try data.write(to: fileURL, options: [.atomic])
+        try data.write(to: url, options: [.atomic])
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o600],
-            ofItemAtPath: fileURL.path,
+            ofItemAtPath: url.path,
         )
+    }
+
+    private func quarantine(_ url: URL) throws {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: url.path) else { return }
+        try fileManager.createDirectory(
+            at: recoveryDirectoryURL,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700],
+        )
+        let name = url.deletingPathExtension().lastPathComponent
+        let destination = recoveryDirectoryURL.appendingPathComponent(
+            "\(name).corrupt-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8)).json",
+        )
+        try fileManager.moveItem(at: url, to: destination)
     }
 }

@@ -35,6 +35,8 @@ enum RemoteSessionLaunch {
         [
             "-o", "BatchMode=yes",
             "-o", "ConnectTimeout=4",
+            "-o", "ServerAliveInterval=2",
+            "-o", "ServerAliveCountMax=2",
             "--",
             sshTarget,
             cwdCommand(sessionID: sessionID),

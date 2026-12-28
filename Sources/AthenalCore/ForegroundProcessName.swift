@@ -23,7 +23,7 @@ enum ForegroundProcessName {
         // proc_pidpath's maximum result is four times PATH_MAX on macOS.
         var pathBuffer = [CChar](repeating: 0, count: 4096)
         if proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count)) > 0 {
-            let name = URL(fileURLWithPath: String(cString: pathBuffer)).lastPathComponent
+            let name = URL(fileURLWithPath: string(from: pathBuffer)).lastPathComponent
             if !name.isEmpty {
                 return name
             }
@@ -31,11 +31,18 @@ enum ForegroundProcessName {
 
         var nameBuffer = [CChar](repeating: 0, count: 1024)
         if proc_name(pid, &nameBuffer, UInt32(nameBuffer.count)) > 0 {
-            let name = String(cString: nameBuffer)
+            let name = string(from: nameBuffer)
             if !name.isEmpty {
                 return name
             }
         }
         return nil
+    }
+
+    private static func string(from buffer: [CChar]) -> String {
+        String(
+            decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) },
+            as: UTF8.self,
+        )
     }
 }

@@ -49,6 +49,7 @@ final class HostProtocolTests: XCTestCase {
             isRunning: true,
             createdAt: Date(timeIntervalSince1970: 1_800_000_000),
             journalBytes: 42,
+            journalTruncated: true,
         )
         let frame = try HostWire.encode(HostEvent(event: HostEventName.reply, id: "x", summary: summary))
         var reader = HostFrameReader()
@@ -57,6 +58,7 @@ final class HostProtocolTests: XCTestCase {
         let event = try HostWire.decode(HostEvent.self, from: body)
         XCTAssertEqual(event.id, "x")
         XCTAssertEqual(event.summary, summary)
+        XCTAssertEqual(event.summary?.journalTruncated, true)
     }
 
     func testFrameReaderRejectsOversizedLength() {

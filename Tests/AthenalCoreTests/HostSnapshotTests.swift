@@ -88,4 +88,92 @@ final class HostSnapshotTests: XCTestCase {
         XCTAssertEqual(remainingSessions.map(\.id), [newID])
         XCTAssertEqual(try store.loadAll().map(\.sessionID), [newID])
     }
+
+    func testColdStartAppliesSavedRetentionBeforePruningHistory() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let support = directory.appendingPathComponent("Support", isDirectory: true)
+        let snapshots = support.appendingPathComponent("Snapshots", isDirectory: true)
+        let stateURL = support.appendingPathComponent("workspace-state.json")
+        let now = Date()
+        let keptID = UUID().uuidString
+        let expiredID = UUID().uuidString
+        let wideStore = LocalSessionSnapshotStore(
+            directoryURL: snapshots,
+            limits: .policy(
+                retentionDays: 365,
+                totalMegabytes: 512,
+                perSessionMegabytes: 4,
+            ),
+        )
+        _ = try wideStore.save(
+            snapshot(id: keptID, exitAt: now.addingTimeInterval(-10 * 24 * 3600)),
+            now: now,
+        )
+        _ = try wideStore.save(
+            snapshot(id: expiredID, exitAt: now.addingTimeInterval(-40 * 24 * 3600)),
+            now: now,
+        )
+        let settings = AthenalSettings(
+            sessionSnapshotRetentionDays: 30,
+            sessionSnapshotTotalMegabytes: 512,
+        )
+        try AthenalWorkspaceStore(fileURL: stateURL).save(AthenalUIState(settings: settings))
+
+        let socket = directory.appendingPathComponent("host.sock")
+        let server = try HostServer(
+            socketPath: socket.path,
+            workspaceStateURL: stateURL,
+            snapshotDirectoryURL: snapshots,
+        )
+        server.start()
+        defer { server.stop() }
+
+        let client = try HostClient(path: socket.path)
+        defer { client.close() }
+        let sessions = try await client.listSessions()
+        XCTAssertEqual(sessions.map(\.id), [keptID])
+        XCTAssertFalse(sessions.contains { $0.id == expiredID })
+    }
+
+    func testColdStartReadsBackupPolicyWhenMainStateIsCorrupt() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let support = directory.appendingPathComponent("Support", isDirectory: true)
+        let snapshots = support.appendingPathComponent("Snapshots", isDirectory: true)
+        let stateURL = support.appendingPathComponent("workspace-state.json")
+        let now = Date()
+        let keptID = UUID().uuidString
+        let wideStore = LocalSessionSnapshotStore(
+            directoryURL: snapshots,
+            limits: .policy(
+                retentionDays: 365,
+                totalMegabytes: 512,
+                perSessionMegabytes: 4,
+            ),
+        )
+        _ = try wideStore.save(
+            snapshot(id: keptID, exitAt: now.addingTimeInterval(-10 * 24 * 3600)),
+            now: now,
+        )
+        let settings = AthenalSettings(
+            sessionSnapshotRetentionDays: 30,
+            sessionSnapshotTotalMegabytes: 512,
+        )
+        try AthenalWorkspaceStore(fileURL: stateURL).save(AthenalUIState(settings: settings))
+        try Data("{corrupt".utf8).write(to: stateURL, options: .atomic)
+
+        let socket = directory.appendingPathComponent("host.sock")
+        let server = try HostServer(
+            socketPath: socket.path,
+            workspaceStateURL: stateURL,
+            snapshotDirectoryURL: snapshots,
+        )
+        server.start()
+        defer { server.stop() }
+        let client = try HostClient(path: socket.path)
+        defer { client.close() }
+        let sessions = try await client.listSessions()
+        XCTAssertEqual(sessions.map(\.id), [keptID])
+    }
 }

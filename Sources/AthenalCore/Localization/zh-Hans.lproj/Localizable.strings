@@ -24,6 +24,7 @@
 "Add remote runner" = "添加远程运行器";
 "Already using the default shortcuts." = "已经在使用默认快捷键。";
 "Amber" = "琥珀";
+"An Athenal service is already listening at %@." = "已有 Athenal 服务正在 %@ 上监听。";
 "Application" = "应用";
 "Application behavior and the background service." = "应用行为和后台服务。";
 "Approve the Athenal background item in System Settings before it can start at login." = "请先在“系统设置”中批准 Athenal 后台项目，然后它才能在登录时启动。";
@@ -68,6 +69,7 @@
 "Command Palette" = "命令面板";
 "Command finished in %@." = "命令完成，用时 %@。";
 "Copy" = "拷贝";
+"Could not clean up a new Session after its destination was closed: %@" = "无法在目标关闭后清理新建的会话：%@";
 "Could not find the Athenal Session Host executable." = "找不到 Athenal 会话主机可执行文件。";
 "Could not save workspace state: %@" = "无法保存工作区状态：%@";
 "Could not start the Session Host: %@" = "无法启动会话主机：%@";
@@ -143,6 +145,7 @@
 "Notifications" = "通知";
 "Notify when a background command finishes or a terminal sends an alert." = "后台命令完成或终端发出提醒时通知。";
 "OK" = "确定";
+"older history trimmed" = "较早历史已截断";
 "One KEY=VALUE per line. Lines starting with # are ignored." = "每行一个 KEY=VALUE。以 # 开头的行将被忽略。";
 "One profile must be the default." = "必须有一个默认配置。";
 "Only disconnected remote sessions can be reconnected." = "只有已断开的远程会话才能重新连接。";
@@ -171,6 +174,7 @@
 "Quit Athenal…" = "退出 Athenal…";
 "Reconnect Session" = "重新连接会话";
 "Red" = "红";
+"Refusing to use an unsafe Athenal runtime directory: %@" = "拒绝使用不安全的 Athenal 运行时目录：%@";
 "Rejected a local connection from uid %d." = "已拒绝来自 uid %d 的本地连接。";
 "Remote %d" = "远程 %d";
 "Remote Sessions" = "远程会话";
@@ -234,6 +238,7 @@
 "The Athenal background service did not answer in time." = "Athenal 后台服务未及时响应。";
 "The Athenal background service did not start." = "Athenal 后台服务未启动。";
 "The Athenal background service disconnected." = "Athenal 后台服务已断开连接。";
+"The Athenal workspace state uses version %d, but this version supports up to version %d. Update Athenal before opening it." = "Athenal 工作区状态使用版本 %d，但此版本最高仅支持版本 %d。请先更新 Athenal 再打开。";
 "The PTY exec helper is missing at %@." = "找不到 PTY 执行辅助程序：%@。";
 "The Session Host connection closed." = "会话主机连接已关闭。";
 "The Session Host did not answer in time." = "会话主机未及时响应。";

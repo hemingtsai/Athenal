@@ -110,6 +110,81 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(loaded.workspaces.map(\.name), ["Two"])
     }
 
+    func testCorruptStateIsQuarantinedAndRestoredFromBackup() throws {
+        let (store, directory) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let state = AthenalUIState(workspaces: [AthenalWorkspace(name: "Recovered")])
+        try store.save(state)
+        try Data("{not json".utf8).write(to: store.fileURL, options: .atomic)
+
+        let loaded = try XCTUnwrap(try store.load())
+        XCTAssertEqual(loaded, state)
+        let recovered = try FileManager.default.contentsOfDirectory(
+            at: store.recoveryDirectoryURL,
+            includingPropertiesForKeys: nil,
+        )
+        XCTAssertEqual(recovered.count, 1)
+        XCTAssertEqual(try String(contentsOf: recovered[0], encoding: .utf8), "{not json")
+        XCTAssertEqual(try JSONDecoder().decode(AthenalUIState.self, from: Data(contentsOf: store.fileURL)), state)
+    }
+
+    func testMissingMainFileIsRestoredFromBackup() throws {
+        let (store, directory) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let state = AthenalUIState(workspaces: [AthenalWorkspace(name: "Backup")])
+        try store.save(state)
+        try FileManager.default.removeItem(at: store.fileURL)
+
+        XCTAssertEqual(try store.load(), state)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.fileURL.path))
+    }
+
+    func testCorruptMainAndBackupAreBothPreservedBeforeStartingFresh() throws {
+        let (store, directory) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try store.save(AthenalUIState(workspaces: [AthenalWorkspace(name: "Before corruption")]))
+        try Data("broken main".utf8).write(to: store.fileURL, options: .atomic)
+        try Data("broken backup".utf8).write(to: store.backupURL, options: .atomic)
+
+        XCTAssertNil(try store.load())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.backupURL.path))
+        let recovered = try FileManager.default.contentsOfDirectory(
+            at: store.recoveryDirectoryURL,
+            includingPropertiesForKeys: nil,
+        )
+        XCTAssertEqual(recovered.count, 2)
+    }
+
+    func testFutureVersionIsRejectedWithoutOverwritingTheDocument() throws {
+        let (store, directory) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let future = AthenalUIState(
+            version: AthenalUIState.currentVersion + 1,
+            workspaces: [AthenalWorkspace(name: "Future")],
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let original = try encoder.encode(future)
+        try original.write(to: store.fileURL)
+
+        XCTAssertThrowsError(try store.load()) { error in
+            guard case let AthenalWorkspaceStoreError.futureVersion(found, supported) = error else {
+                XCTFail("Expected a future version error, got \(error)")
+                return
+            }
+            XCTAssertEqual(found, AthenalUIState.currentVersion + 1)
+            XCTAssertEqual(supported, AthenalUIState.currentVersion)
+        }
+        XCTAssertEqual(try Data(contentsOf: store.fileURL), original)
+
+        XCTAssertThrowsError(try store.save(AthenalUIState(
+            workspaces: [AthenalWorkspace(name: "Old writer")],
+        )))
+        XCTAssertEqual(try Data(contentsOf: store.fileURL), original)
+    }
+
     func testRemoteSessionRecordsRoundTrip() throws {
         let (store, directory) = temporaryStore()
         defer { try? FileManager.default.removeItem(at: directory) }

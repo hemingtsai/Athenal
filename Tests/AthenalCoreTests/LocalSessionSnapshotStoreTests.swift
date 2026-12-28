@@ -37,6 +37,26 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         )
     }
 
+    func testPolicyClampsRetentionAndBudgetsConsistently() {
+        let minimum = LocalSessionSnapshotStore.Limits.policy(
+            retentionDays: 0,
+            totalMegabytes: 1,
+            perSessionMegabytes: 99,
+        )
+        XCTAssertEqual(minimum.retentionInterval, 24 * 60 * 60)
+        XCTAssertEqual(minimum.totalBytes, 8 * 1024 * 1024)
+        XCTAssertEqual(minimum.perSessionBytes, 8 * 1024 * 1024)
+
+        let maximum = LocalSessionSnapshotStore.Limits.policy(
+            retentionDays: 99_999,
+            totalMegabytes: 9_999_999,
+            perSessionMegabytes: 99_999,
+        )
+        XCTAssertEqual(maximum.retentionInterval, TimeInterval(3650 * 24 * 60 * 60))
+        XCTAssertEqual(maximum.totalBytes, 1_000_000 * 1024 * 1024)
+        XCTAssertEqual(maximum.perSessionBytes, 64 * 1024 * 1024)
+    }
+
     func testRoundTripPreservesMetadataAndJournal() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -61,13 +81,59 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = LocalSessionSnapshotStore(
             directoryURL: directory,
-            limits: .init(retentionInterval: 3600, totalBytes: 1000, perSessionBytes: 4),
+            limits: .init(retentionInterval: 3600, totalBytes: 1000, perSessionBytes: 128),
         )
-        let snapshot = snapshot(journal: Data("0123456789".utf8))
+        let snapshot = snapshot(journal: Data((String(repeating: "x", count: 200) + "6789").utf8))
         try store.save(snapshot, now: now)
         let loaded = try XCTUnwrap(try store.loadAll(now: now).first)
-        XCTAssertEqual(loaded.journal, Data("6789".utf8))
         XCTAssertTrue(loaded.journalTruncated)
+        XCTAssertTrue(loaded.journal.starts(with: TerminalJournalTail.resetPrefix))
+        XCTAssertTrue(loaded.journal.suffix(4) == Data("6789".utf8))
+        XCTAssertLessThanOrEqual(loaded.journal.count, 128)
+    }
+
+    func testUnknownSnapshotMetadataVersionIsPreserved() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalSessionSnapshotStore(directoryURL: directory)
+        let snapshot = snapshot()
+        try store.save(snapshot, now: now)
+        let metaURL = directory.appendingPathComponent("\(snapshot.sessionID).json")
+        let dataURL = directory.appendingPathComponent("\(snapshot.sessionID).bin")
+        var object = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: metaURL)) as? [String: Any],
+        )
+        object["version"] = 99
+        try JSONSerialization.data(withJSONObject: object).write(to: metaURL, options: .atomic)
+
+        XCTAssertTrue(try store.loadAll(now: now).isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: metaURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dataURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: directory.appendingPathComponent("Recovery").path,
+        ))
+    }
+
+    func testCorruptSnapshotPayloadIsQuarantinedInsteadOfDeleted() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalSessionSnapshotStore(directoryURL: directory)
+        let snapshot = snapshot()
+        try store.save(snapshot, now: now)
+        let metaURL = directory.appendingPathComponent("\(snapshot.sessionID).json")
+        let dataURL = directory.appendingPathComponent("\(snapshot.sessionID).bin")
+        var bytes = try Data(contentsOf: dataURL)
+        bytes.append(0)
+        try bytes.write(to: dataURL, options: .atomic)
+
+        XCTAssertTrue(try store.loadAll(now: now).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: metaURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dataURL.path))
+        let recovered = try FileManager.default.contentsOfDirectory(
+            at: directory.appendingPathComponent("Recovery"),
+            includingPropertiesForKeys: nil,
+        )
+        XCTAssertEqual(recovered.count, 2)
     }
 
     func testRetentionRemovesExpiredSnapshots() throws {

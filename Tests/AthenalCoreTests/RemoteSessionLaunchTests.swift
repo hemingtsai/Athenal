@@ -77,11 +77,33 @@ final class RemoteSessionLaunchTests: XCTestCase {
         )
         XCTAssertFalse(arguments.contains("-tt"))
         XCTAssertTrue(arguments.contains("BatchMode=yes"))
+        XCTAssertTrue(arguments.contains("ServerAliveInterval=2"))
+        XCTAssertTrue(arguments.contains("ServerAliveCountMax=2"))
         XCTAssertFalse(arguments.joined(separator: " ").contains("StrictHostKeyChecking=no"))
         XCTAssertEqual(arguments[arguments.count - 2], "dev@example.com")
         let command = arguments.last ?? ""
         XCTAssertTrue(command.contains("tmux -L athenal display-message"))
         XCTAssertTrue(command.contains("pane_current_path"))
         XCTAssertTrue(command.contains("athenal-session-id"))
+    }
+
+    func testRemoteCommandCapturesBoundedOutput() {
+        let output = RemoteCommand.run(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "printf 'ready\\n'"],
+            timeout: 2,
+        )
+        XCTAssertEqual(output.flatMap { String(data: $0, encoding: .utf8) }, "ready\n")
+    }
+
+    func testRemoteCommandHasAHardTimeout() {
+        let started = Date()
+        let output = RemoteCommand.run(
+            executable: URL(fileURLWithPath: "/bin/sleep"),
+            arguments: ["5"],
+            timeout: 0.2,
+        )
+        XCTAssertNil(output)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
     }
 }

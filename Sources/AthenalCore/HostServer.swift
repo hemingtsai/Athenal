@@ -28,6 +28,9 @@ private final class HostSession: @unchecked Sendable {
     var journal = Data()
     var journalTruncated = false
     var subscriptions: [String: HostSubscription] = [:]
+    let processLock = NSLock()
+    var processReaped = false
+    var ptyGeneration: UInt64 = 0
     let writeQueue: DispatchQueue
     var notificationScanner = TerminalNotificationScanner()
     var cwdScanner = TerminalCwdScanner()
@@ -74,6 +77,7 @@ private final class HostSession: @unchecked Sendable {
         self.exitAt = exitAt
         self.journal = journal
         self.journalTruncated = journalTruncated
+        ptyGeneration = pty == nil ? 0 : 1
         writeQueue = DispatchQueue(label: "app.athenal.host.session.write.\(id)", qos: .userInitiated)
     }
 
@@ -92,24 +96,75 @@ public final class HostServer: @unchecked Sendable {
     private static let replayChunkBytes = 64 * 1024
 
     private let lock = NSLock()
+    private let snapshotLock = NSLock()
     private let snapshotStore: LocalSessionSnapshotStore
     private var sessions: [String: HostSession] = [:]
+    private var creatingSessionIDs = Set<String>()
     private var connections: [String: HostConnection] = [:]
     private let listenerFD: Int32
     private let acceptQueue = DispatchQueue(label: "app.athenal.host.accept", qos: .userInitiated)
     private let titleQueue = DispatchQueue(label: "app.athenal.host.title", qos: .utility)
+    private let remoteCwdQueue = DispatchQueue(
+        label: "app.athenal.host.remote-cwd",
+        qos: .utility,
+        attributes: .concurrent,
+    )
     private let listenerPath: String
     private var titleTimer: DispatchSourceTimer?
     private var stopped = false
 
     public init(
         socketPath: String = HostPaths.socketURL.path,
-        snapshotStore: LocalSessionSnapshotStore = LocalSessionSnapshotStore(),
+        snapshotStore: LocalSessionSnapshotStore? = nil,
+        workspaceStateURL: URL = HostPaths.supportDirectoryURL
+            .appendingPathComponent("workspace-state.json"),
+        snapshotDirectoryURL: URL = HostPaths.supportDirectoryURL
+            .appendingPathComponent("Snapshots", isDirectory: true),
     ) throws {
         self.listenerPath = socketPath
-        self.snapshotStore = snapshotStore
+        if let snapshotStore {
+            self.snapshotStore = snapshotStore
+        } else {
+            let savedLimits = Self.savedSnapshotLimits(at: workspaceStateURL)
+            let backupURL = AthenalWorkspaceStore(fileURL: workspaceStateURL).backupURL
+            let hasStateDocument = FileManager.default.fileExists(atPath: workspaceStateURL.path)
+                || FileManager.default.fileExists(atPath: backupURL.path)
+            self.snapshotStore = LocalSessionSnapshotStore(
+                directoryURL: snapshotDirectoryURL,
+                // If a saved document exists but neither copy yields a policy,
+                // preserve history with the widest policy until the Daemon can
+                // supply the real settings. Applying the factory default here
+                // could permanently prune snapshots the user asked to keep.
+                limits: savedLimits
+                    ?? (hasStateDocument
+                        ? .policy(
+                            retentionDays: 3650,
+                            totalMegabytes: 1_000_000,
+                            perSessionMegabytes: 64,
+                        )
+                        : .default),
+            )
+        }
         listenerFD = try HostSocket.listen(at: socketPath)
         loadSnapshots()
+    }
+
+    /// Snapshot retention belongs to the saved Workspace document. Read it
+    /// before the first prune so a Host cold start never applies the 7-day
+    /// factory default to history the user asked to retain longer.
+    private static func savedSnapshotLimits(at url: URL) -> LocalSessionSnapshotStore.Limits? {
+        let backupURL = AthenalWorkspaceStore(fileURL: url).backupURL
+        for candidate in [url, backupURL] {
+            guard let data = try? Data(contentsOf: candidate),
+                  let state = try? JSONDecoder().decode(AthenalUIState.self, from: data)
+            else { continue }
+            return .policy(
+                retentionDays: state.settings.sessionSnapshotRetentionDays,
+                totalMegabytes: state.settings.sessionSnapshotTotalMegabytes,
+                perSessionMegabytes: 4,
+            )
+        }
+        return nil
     }
 
     public func start() {
@@ -150,8 +205,7 @@ public final class HostServer: @unchecked Sendable {
         }
         for session in openSessions {
             if let pty = session.pty {
-                kill(-pty.pid, SIGHUP)
-                close(pty.masterFD)
+                signalIfNotReaped(session: session, pty: pty)
             }
         }
         for connection in openConnections {
@@ -369,11 +423,9 @@ public final class HostServer: @unchecked Sendable {
         for id in sessionIDs {
             guard let session = sessions[id],
                   session.sshTarget == nil,
-                  !session.isRunning
+                  !session.isRunning,
+                  session.pty == nil
             else { continue }
-            if let pty = session.pty {
-                close(pty.masterFD)
-            }
             sessions.removeValue(forKey: id)
             removed.append(id)
         }
@@ -406,11 +458,19 @@ public final class HostServer: @unchecked Sendable {
         let rows = max(1, min(request.rows ?? 24, 1000))
 
         lock.lock()
-        let duplicate = sessions[id] != nil
+        let duplicate = sessions[id] != nil || creatingSessionIDs.contains(id)
+        if !duplicate {
+            creatingSessionIDs.insert(id)
+        }
         lock.unlock()
         if duplicate {
             reply(to: request, on: connection, error: AthenalL10n.tr("Session already exists"))
             return
+        }
+        defer {
+            lock.lock()
+            creatingSessionIDs.remove(id)
+            lock.unlock()
         }
 
         let home = NSHomeDirectory()
@@ -517,7 +577,7 @@ public final class HostServer: @unchecked Sendable {
         lock.unlock()
 
         let reader = Thread { [weak self] in
-            self?.readLoop(session: session)
+            self?.readLoop(session: session, pty: pty, generation: session.ptyGeneration)
         }
         reader.name = "athenal.pty.\(id.prefix(8))"
         reader.start()
@@ -527,9 +587,13 @@ public final class HostServer: @unchecked Sendable {
            !startup.isEmpty
         {
             let data = Data((startup + "\n").utf8)
-            guard let masterFD = session.pty?.masterFD else { return }
+            lock.lock()
+            let output = sessions[id] === session ? session.pty.map { dup($0.masterFD) } : nil
+            lock.unlock()
+            guard let output else { return }
             session.writeQueue.async {
-                try? HostSocket.writeAll(fd: masterFD, data: data)
+                defer { close(output) }
+                try? HostSocket.writeAll(fd: output, data: data)
             }
         }
 
@@ -544,6 +608,8 @@ public final class HostServer: @unchecked Sendable {
             return
         }
 
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
         lock.lock()
         guard let session = sessions[sessionID] else {
             lock.unlock()
@@ -576,8 +642,12 @@ public final class HostServer: @unchecked Sendable {
             return
         }
 
-        let previousMasterFD = session.pty?.masterFD
         session.pty = pty
+        session.ptyGeneration &+= 1
+        let generation = session.ptyGeneration
+        session.processLock.lock()
+        session.processReaped = false
+        session.processLock.unlock()
         session.isRunning = true
         session.exitCode = nil
         session.exitSignal = nil
@@ -589,14 +659,9 @@ public final class HostServer: @unchecked Sendable {
         session.cwdScanner = TerminalCwdScanner()
         let summary = makeSummary(session)
         lock.unlock()
-        // The old SSH process has exited and its reader is finished; release
-        // its PTY master so repeated reconnects do not leak file descriptors.
-        if let previousMasterFD {
-            close(previousMasterFD)
-        }
 
         let reader = Thread { [weak self] in
-            self?.readLoop(session: session)
+            self?.readLoop(session: session, pty: pty, generation: generation)
         }
         reader.name = "athenal.pty.\(sessionID.prefix(8))"
         reader.start()
@@ -645,7 +710,10 @@ public final class HostServer: @unchecked Sendable {
             return
         }
 
-        let journal = session.journal
+        let journal = session.journalTruncated
+            && !session.journal.starts(with: TerminalJournalTail.resetPrefix)
+            ? TerminalJournalTail.resetPrefix + session.journal
+            : session.journal
         let running = session.isRunning
         let summary = makeSummary(session)
 
@@ -726,9 +794,11 @@ public final class HostServer: @unchecked Sendable {
         lock.lock()
         let session = sessions[sessionID]
         let running = session?.isRunning == true
+        let output = running ? session?.pty.map { dup($0.masterFD) } : nil
         lock.unlock()
-        guard let session, running, let output = session.pty?.masterFD else { return }
+        guard let session, let output else { return }
         session.writeQueue.async {
+            defer { close(output) }
             try? HostSocket.writeAll(fd: output, data: data)
         }
     }
@@ -748,9 +818,10 @@ public final class HostServer: @unchecked Sendable {
         }
         session.cols = cols
         session.rows = rows
-        let masterFD = session.pty?.masterFD
+        let masterFD = session.pty.map { dup($0.masterFD) }
         lock.unlock()
         if let masterFD {
+            defer { close(masterFD) }
             try? PTYProcess.setWindowSize(fd: masterFD, columns: cols, rows: rows)
         }
     }
@@ -786,15 +857,13 @@ public final class HostServer: @unchecked Sendable {
     }
 
     private func handleSetSnapshotPolicy(_ request: HostRequest, _ connection: HostConnection) {
-        let retentionDays = max(1, min(request.snapshotRetentionDays ?? 7, 3650))
-        let totalMegabytes = max(8, min(request.snapshotTotalMegabytes ?? 256, 1_000_000))
-        let requestedPerSession = request.snapshotPerSessionMegabytes ?? 4
-        let perSessionMegabytes = max(1, min(requestedPerSession, totalMegabytes, 64))
-        let limits = LocalSessionSnapshotStore.Limits(
-            retentionInterval: TimeInterval(retentionDays) * 24 * 60 * 60,
-            totalBytes: totalMegabytes * 1024 * 1024,
-            perSessionBytes: perSessionMegabytes * 1024 * 1024,
+        let limits = LocalSessionSnapshotStore.Limits.policy(
+            retentionDays: request.snapshotRetentionDays ?? 7,
+            totalMegabytes: request.snapshotTotalMegabytes ?? 256,
+            perSessionMegabytes: request.snapshotPerSessionMegabytes ?? 4,
         )
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
         do {
             let evicted = try snapshotStore.setLimits(limits)
             removeSnapshotBackedSessions(evicted)
@@ -816,14 +885,42 @@ public final class HostServer: @unchecked Sendable {
             return
         }
         let storedCwd = session.cwd
+        let generation = session.ptyGeneration
         lock.unlock()
 
-        let queriedCwd = Self.queryRemoteCwd(sessionID: sessionID, target: target)
+        remoteCwdQueue.async { [weak self] in
+            guard let self else { return }
+            let queriedCwd = Self.queryRemoteCwd(sessionID: sessionID, target: target)
+            self.finishRemoteCwd(
+                request: request,
+                connection: connection,
+                sessionID: sessionID,
+                target: target,
+                storedCwd: storedCwd,
+                generation: generation,
+                queriedCwd: queriedCwd,
+            )
+        }
+    }
+
+    private func finishRemoteCwd(
+        request: HostRequest,
+        connection: HostConnection,
+        sessionID: String,
+        target: String,
+        storedCwd: String,
+        generation: UInt64,
+        queriedCwd: String?,
+    ) {
         lock.lock()
         var changedCwd: String?
         var summary: HostSessionSummary?
         if let session = sessions[sessionID] {
-            if let queriedCwd, queriedCwd != session.cwd {
+            if session.sshTarget == target,
+               session.ptyGeneration == generation,
+               let queriedCwd,
+               queriedCwd != session.cwd
+            {
                 session.cwd = queriedCwd
                 changedCwd = queriedCwd
             }
@@ -845,34 +942,24 @@ public final class HostServer: @unchecked Sendable {
                 id: requestID,
                 session: sessionID,
                 summary: summary,
-                cwd: queriedCwd ?? storedCwd,
+                cwd: changedCwd ?? queriedCwd ?? storedCwd,
             ))
         } else {
             connection.send(HostEvent(
                 event: HostEventName.session,
                 session: sessionID,
                 summary: summary,
-                cwd: queriedCwd ?? storedCwd,
+                cwd: changedCwd ?? queriedCwd ?? storedCwd,
             ))
         }
     }
 
     private static func queryRemoteCwd(sessionID: String, target: String) -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: RemoteSessionLaunch.sshPath)
-        process.arguments = RemoteSessionLaunch.cwdArguments(sessionID: sessionID, sshTarget: target)
-        let stdout = Pipe()
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-        } catch {
-            return nil
-        }
-        let data = stdout.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0,
+        guard let data = RemoteCommand.run(
+            executable: URL(fileURLWithPath: RemoteSessionLaunch.sshPath),
+            arguments: RemoteSessionLaunch.cwdArguments(sessionID: sessionID, sshTarget: target),
+            timeout: 5,
+        ),
               let output = String(data: data, encoding: .utf8)
         else { return nil }
         let path = output
@@ -886,9 +973,11 @@ public final class HostServer: @unchecked Sendable {
 
     private func handleEnd(_ request: HostRequest, _ connection: HostConnection) {
         guard let sessionID = request.session else { return }
+        snapshotLock.lock()
         lock.lock()
         guard let session = sessions.removeValue(forKey: sessionID) else {
             lock.unlock()
+            snapshotLock.unlock()
             reply(to: request, on: connection, error: AthenalL10n.tr("Session not found"))
             return
         }
@@ -900,10 +989,10 @@ public final class HostServer: @unchecked Sendable {
             requestRemoteTmuxTermination(for: session)
         }
         if let pty = session.pty {
-            kill(-pty.pid, SIGHUP)
-            close(pty.masterFD)
+            signalIfNotReaped(session: session, pty: pty)
         }
         try? snapshotStore.remove(sessionID: sessionID)
+        snapshotLock.unlock()
         for connection in audience {
             connection.send(HostEvent(event: HostEventName.ended, session: sessionID))
         }
@@ -1157,6 +1246,7 @@ public final class HostServer: @unchecked Sendable {
             exitSignal: session.exitSignal,
             exitAt: session.exitAt,
             journalBytes: session.journal.count,
+            journalTruncated: session.journalTruncated,
             runnerID: session.runnerID,
             runnerName: session.runnerName,
             sshTarget: session.sshTarget,
@@ -1166,10 +1256,14 @@ public final class HostServer: @unchecked Sendable {
 
     // MARK: - PTY reading
 
-    private func readLoop(session: HostSession) {
+    private func readLoop(
+        session: HostSession,
+        pty: PTYProcess,
+        generation: UInt64,
+    ) {
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-        guard let pty = session.pty else { return }
         let fd = pty.masterFD
+        defer { close(fd) }
 
         while true {
             let count = buffer.withUnsafeMutableBytes { raw -> Int in
@@ -1187,11 +1281,17 @@ public final class HostServer: @unchecked Sendable {
                     return
                 }
                 session.journal.append(data)
+                let wasTruncated = session.journalTruncated
                 if session.journal.count > Self.maxJournalBytes {
-                    let excess = session.journal.count - Self.maxJournalBytes
-                    session.journal.removeSubrange(0 ..< excess)
+                    session.journal = TerminalJournalTail.trim(
+                        session.journal,
+                        maxBytes: Self.maxJournalBytes,
+                    ).data
                     session.journalTruncated = true
                 }
+                let truncationSummary = !wasTruncated && session.journalTruncated
+                    ? makeSummary(session)
+                    : nil
                 var changedCwd: String?
                 if let cwd = detectedCwds.last, cwd != session.cwd {
                     session.cwd = cwd
@@ -1209,6 +1309,17 @@ public final class HostServer: @unchecked Sendable {
                     )
                     for connection in audience {
                         connection.send(cwdEvent)
+                    }
+                }
+
+                if let truncationSummary {
+                    let event = HostEvent(
+                        event: HostEventName.session,
+                        session: session.id,
+                        summary: truncationSummary,
+                    )
+                    for connection in audience {
+                        connection.send(event)
                     }
                 }
 
@@ -1237,7 +1348,15 @@ public final class HostServer: @unchecked Sendable {
         }
 
         var status: Int32 = 0
-        let waited = waitpid(pty.pid, &status, 0)
+        session.processLock.lock()
+        var waited: pid_t
+        repeat {
+            waited = waitpid(pty.pid, &status, 0)
+        } while waited < 0 && errno == EINTR
+        if waited == pty.pid || (waited < 0 && errno == ECHILD) {
+            session.processReaped = true
+        }
+        session.processLock.unlock()
         let exitCode: Int32?
         let exitSignal: Int32?
         if waited == pty.pid {
@@ -1256,12 +1375,17 @@ public final class HostServer: @unchecked Sendable {
             exitSignal = nil
         }
 
+        snapshotLock.lock()
         lock.lock()
-        guard sessions[session.id] === session else {
+        guard sessions[session.id] === session,
+              session.ptyGeneration == generation
+        else {
             lock.unlock()
+            snapshotLock.unlock()
             return
         }
         let exitDate = Date()
+        session.pty = nil
         session.isRunning = false
         session.exitCode = exitCode
         session.exitSignal = exitSignal
@@ -1292,5 +1416,14 @@ public final class HostServer: @unchecked Sendable {
         for connection in audience {
             connection.send(event)
         }
+        snapshotLock.unlock()
+    }
+
+    private func signalIfNotReaped(session: HostSession, pty: PTYProcess) {
+        session.processLock.lock()
+        if !session.processReaped {
+            kill(-pty.pid, SIGHUP)
+        }
+        session.processLock.unlock()
     }
 }
