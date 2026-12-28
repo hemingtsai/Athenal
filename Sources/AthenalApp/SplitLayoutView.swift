@@ -5,6 +5,14 @@ extension NSPasteboard.PasteboardType {
     static let athenalPane = NSPasteboard.PasteboardType("app.athenal.pane")
 }
 
+enum PaneDropZone: Equatable {
+    case swap
+    case above
+    case below
+    case left
+    case right
+}
+
 @MainActor
 final class PaneHeaderView: NSView, NSDraggingSource {
     let paneID: UUID
@@ -195,6 +203,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
 
 @MainActor
 final class PaneDropOverlayView: NSView {
+    var zone: PaneDropZone? {
+        didSet { needsDisplay = true }
+    }
+
     override var isFlipped: Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -202,10 +214,24 @@ final class PaneDropOverlayView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        AthenalColor.text.withAlphaComponent(0.08).setFill()
-        bounds.fill()
+        guard let zone else { return }
+        let targetRect: NSRect
+        switch zone {
+        case .swap:
+            targetRect = bounds
+        case .above:
+            targetRect = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height / 2)
+        case .below:
+            targetRect = NSRect(x: 0, y: bounds.height / 2, width: bounds.width, height: bounds.height / 2)
+        case .left:
+            targetRect = NSRect(x: 0, y: 0, width: bounds.width / 2, height: bounds.height)
+        case .right:
+            targetRect = NSRect(x: bounds.width / 2, y: 0, width: bounds.width / 2, height: bounds.height)
+        }
+        AthenalColor.text.withAlphaComponent(0.12).setFill()
+        targetRect.fill()
         AthenalColor.text.setStroke()
-        let border = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
+        let border = NSBezierPath(rect: targetRect.insetBy(dx: 1, dy: 1))
         border.lineWidth = 2
         border.stroke()
     }
@@ -224,9 +250,9 @@ final class PaneHostView: NSView {
     private let header: PaneHeaderView?
     var onFocus: (() -> Void)?
     var onClose: (() -> Void)?
-    var onDropPane: ((UUID) -> Void)?
+    var onDropPane: ((UUID, PaneDropZone) -> Void)?
     private let dropOverlay = PaneDropOverlayView()
-    private var isDropTarget = false
+    private var activeDropZone: PaneDropZone?
 
     override var isFlipped: Bool { true }
 
@@ -291,26 +317,50 @@ final class PaneHostView: NSView {
         return draggedPaneID
     }
 
-    private func setDropTarget(_ active: Bool) {
-        guard isDropTarget != active else { return }
-        isDropTarget = active
-        dropOverlay.isHidden = !active
+    private func dropZone(for sender: NSDraggingInfo) -> PaneDropZone {
+        let point = convert(sender.draggingLocation, from: nil)
+        guard bounds.width > 0, bounds.height > 0 else { return .swap }
+        let nx = min(1, max(0, point.x / bounds.width))
+        let ny = min(1, max(0, point.y / bounds.height))
+        let candidates: [(PaneDropZone, CGFloat)] = [
+            (.left, nx),
+            (.right, 1 - nx),
+            (.above, ny),
+            (.below, 1 - ny),
+        ]
+        guard let nearest = candidates.min(by: { $0.1 < $1.1 }), nearest.1 <= 0.3 else {
+            return .swap
+        }
+        return nearest.0
+    }
+
+    private func setDropTarget(_ zone: PaneDropZone?) {
+        guard activeDropZone != zone else { return }
+        activeDropZone = zone
+        dropOverlay.zone = zone
+        dropOverlay.isHidden = zone == nil
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let valid = draggedPaneID(from: sender) != nil
-        setDropTarget(valid)
-        return valid ? .move : []
+        guard draggedPaneID(from: sender) != nil else {
+            setDropTarget(nil)
+            return []
+        }
+        setDropTarget(dropZone(for: sender))
+        return .move
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let valid = draggedPaneID(from: sender) != nil
-        setDropTarget(valid)
-        return valid ? .move : []
+        guard draggedPaneID(from: sender) != nil else {
+            setDropTarget(nil)
+            return []
+        }
+        setDropTarget(dropZone(for: sender))
+        return .move
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
-        setDropTarget(false)
+        setDropTarget(nil)
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -319,16 +369,17 @@ final class PaneHostView: NSView {
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard let source = draggedPaneID(from: sender) else {
-            setDropTarget(false)
+            setDropTarget(nil)
             return false
         }
-        setDropTarget(false)
-        onDropPane?(source)
+        let zone = dropZone(for: sender)
+        setDropTarget(nil)
+        onDropPane?(source, zone)
         return true
     }
 
     override func concludeDragOperation(_ sender: NSDraggingInfo?) {
-        setDropTarget(false)
+        setDropTarget(nil)
     }
 
     override func layout() {

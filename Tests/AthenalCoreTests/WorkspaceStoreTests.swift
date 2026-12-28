@@ -332,4 +332,72 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(workspace.tabs[0].panes.map(\.sessionID), ["session-1", "session-2"])
         XCTAssertEqual(workspace.tabs[0].selectedPaneID, workspace.tabs[0].panes.last?.id)
     }
+
+    func testMovingPaneToTopCanChangeHorizontalSplitToVertical() {
+        var tab = AthenalTab(sessionID: "left")
+        let leftPane = tab.panes[0]
+        let rightPane = AthenalPane(sessionID: "right")
+        XCTAssertTrue(tab.split(paneID: leftPane.id, placement: .right, with: rightPane))
+        XCTAssertEqual(tab.layout.paneIDs, [leftPane.id, rightPane.id])
+        if case let .split(_, axis, _, _, _) = tab.layout {
+            XCTAssertEqual(axis, .horizontal)
+        } else {
+            XCTFail("Expected a horizontal split")
+        }
+
+        XCTAssertTrue(tab.movePane(leftPane.id, relativeTo: rightPane.id, placement: .above))
+        XCTAssertEqual(Set(tab.panes.map(\.id)), Set([leftPane.id, rightPane.id]))
+        XCTAssertEqual(tab.panes.count, 2)
+        XCTAssertEqual(tab.selectedPaneID, leftPane.id)
+        guard case let .split(_, axis, ratio, first, second) = tab.layout else {
+            XCTFail("Expected a vertical split after docking above")
+            return
+        }
+        XCTAssertEqual(axis, .vertical)
+        XCTAssertEqual(ratio, 0.5)
+        XCTAssertEqual(first, .pane(leftPane.id))
+        XCTAssertEqual(second, .pane(rightPane.id))
+    }
+
+    func testMovingPanePreservesOtherLeavesInNestedLayout() {
+        let a = AthenalPane(sessionID: "a")
+        let b = AthenalPane(sessionID: "b")
+        let c = AthenalPane(sessionID: "c")
+        let nested = AthenalLayoutNode.split(
+            id: UUID(),
+            axis: .vertical,
+            ratio: 0.6,
+            first: .pane(b.id),
+            second: .pane(c.id),
+        )
+        let layout = AthenalLayoutNode.split(
+            id: UUID(),
+            axis: .horizontal,
+            ratio: 0.4,
+            first: .pane(a.id),
+            second: nested,
+        )
+        var tab = AthenalTab(panes: [a, b, c], layout: layout, selectedPaneID: a.id)
+
+        XCTAssertTrue(tab.movePane(a.id, relativeTo: b.id, placement: .below))
+        XCTAssertEqual(tab.panes.count, 3)
+        XCTAssertEqual(tab.layout.paneIDs.count, 3)
+        XCTAssertEqual(Set(tab.layout.paneIDs), Set([a.id, b.id, c.id]))
+        XCTAssertEqual(tab.selectedPaneID, a.id)
+        guard case let .split(_, axis, ratio, first, second) = tab.layout else {
+            XCTFail("Expected the surviving c leaf and the new b/a split")
+            return
+        }
+        XCTAssertEqual(axis, .vertical)
+        XCTAssertEqual(ratio, 0.6)
+        XCTAssertEqual(second, .pane(c.id))
+        guard case let .split(_, innerAxis, innerRatio, innerFirst, innerSecond) = first else {
+            XCTFail("Expected the moved pane below b")
+            return
+        }
+        XCTAssertEqual(innerAxis, .vertical)
+        XCTAssertEqual(innerRatio, 0.5)
+        XCTAssertEqual(innerFirst, .pane(b.id))
+        XCTAssertEqual(innerSecond, .pane(a.id))
+    }
 }

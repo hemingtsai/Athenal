@@ -637,6 +637,29 @@ final class AppModel {
         return false
     }
 
+    /// Re-docks a pane on a chosen side of another pane in the same Screen.
+    /// The dragged pane stays focused; terminal controllers are retained.
+    @discardableResult
+    func movePane(
+        inScreen screenID: UUID,
+        source: UUID,
+        target: UUID,
+        placement: AthenalPanePlacement,
+    ) -> Bool {
+        for workspaceIndex in state.workspaces.indices {
+            guard let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == screenID }) else {
+                continue
+            }
+            var tab = state.workspaces[workspaceIndex].tabs[tabIndex]
+            guard tab.movePane(source, relativeTo: target, placement: placement) else { return false }
+            state.workspaces[workspaceIndex].tabs[tabIndex] = tab
+            persist()
+            notify()
+            return true
+        }
+        return false
+    }
+
     /// Places an existing Session into a Screen of the same Workspace. The
     /// Host process is untouched; the Session is removed from its previous
     /// Screen view and focused in the target Screen.

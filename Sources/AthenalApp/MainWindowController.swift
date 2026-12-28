@@ -356,8 +356,28 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             )
             host.onFocus = { [weak self] in self?.activatePane(pane.id) }
             host.onClose = { [weak self] in self?.model.closePane(pane.id) }
-            host.onDropPane = { [weak self] sourcePaneID in
-                self?.model.swapPanes(inScreen: tab.id, first: sourcePaneID, second: pane.id)
+            host.onDropPane = { [weak self] sourcePaneID, zone in
+                guard let self else { return }
+                switch zone {
+                case .swap:
+                    self.model.swapPanes(inScreen: tab.id, first: sourcePaneID, second: pane.id)
+                case .above:
+                    self.model.movePane(
+                        inScreen: tab.id, source: sourcePaneID, target: pane.id, placement: .above,
+                    )
+                case .below:
+                    self.model.movePane(
+                        inScreen: tab.id, source: sourcePaneID, target: pane.id, placement: .below,
+                    )
+                case .left:
+                    self.model.movePane(
+                        inScreen: tab.id, source: sourcePaneID, target: pane.id, placement: .left,
+                    )
+                case .right:
+                    self.model.movePane(
+                        inScreen: tab.id, source: sourcePaneID, target: pane.id, placement: .right,
+                    )
+                }
             }
             paneHostViews[pane.id] = host
         }

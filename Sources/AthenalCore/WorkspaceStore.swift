@@ -301,6 +301,55 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
         return true
     }
 
+    /// Moves one pane to a different side of another pane, collapsing the
+    /// source's old split and creating a new split at the drop side. This is
+    /// what lets a left/right layout become a top/bottom layout by dragging.
+    @discardableResult
+    public mutating func movePane(
+        _ source: UUID,
+        relativeTo target: UUID,
+        placement: AthenalPanePlacement,
+    ) -> Bool {
+        guard source != target,
+              panes.contains(where: { $0.id == source }),
+              panes.contains(where: { $0.id == target }),
+              let withoutSource = layout.removingPane(source),
+              withoutSource.containsPane(target)
+        else { return false }
+
+        let axis: AthenalSplitAxis
+        let first: AthenalLayoutNode
+        let second: AthenalLayoutNode
+        switch placement {
+        case .left:
+            axis = .horizontal
+            first = .pane(source)
+            second = .pane(target)
+        case .right:
+            axis = .horizontal
+            first = .pane(target)
+            second = .pane(source)
+        case .above:
+            axis = .vertical
+            first = .pane(source)
+            second = .pane(target)
+        case .below:
+            axis = .vertical
+            first = .pane(target)
+            second = .pane(source)
+        }
+        let replacement: AthenalLayoutNode = .split(
+            id: UUID(),
+            axis: axis,
+            ratio: 0.5,
+            first: first,
+            second: second,
+        )
+        layout = withoutSource.replacingPane(target, with: replacement)
+        selectedPaneID = source
+        return true
+    }
+
     /// Returns true when the pane was present. Removing the last pane leaves a
     /// tab with no panes; the app removes such a tab.
     @discardableResult
