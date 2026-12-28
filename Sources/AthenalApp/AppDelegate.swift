@@ -38,6 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController?.endSessionAction(sender)
     }
 
+    @objc func renameSessionFromMenu(_ sender: Any?) {
+        windowController?.renameSessionAction(sender)
+    }
+
     @objc func reconnectSessionFromMenu(_ sender: Any?) {
         windowController?.reconnectSessionAction(sender)
     }

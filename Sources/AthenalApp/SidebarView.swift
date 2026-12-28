@@ -192,6 +192,7 @@ final class SidebarSessionRowView: SidebarBaseRowView {
     private let hasUnread: Bool
     private let titleLabel: PassthroughLabel
     private let runnerLabel: PassthroughLabel
+    var onRename: (() -> Void)?
 
     init(
         sessionID: String,
@@ -236,6 +237,22 @@ final class SidebarSessionRowView: SidebarBaseRowView {
         return true
     }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        let rename = NSMenuItem(
+            title: L10n.tr("Rename Session…"),
+            action: #selector(renamePressed),
+            keyEquivalent: "",
+        )
+        rename.target = self
+        menu.addItem(rename)
+        return menu
+    }
+
+    @objc private func renamePressed() {
+        onRename?()
+    }
+
     override func layout() {
         super.layout()
         let rowHeight = bounds.height
@@ -278,6 +295,7 @@ final class SidebarView: NSView {
     var onNewWorkspace: (() -> Void)?
     var onRenameWorkspace: ((UUID) -> Void)?
     var onNewSession: ((UUID) -> Void)?
+    var onRenameSession: ((String) -> Void)?
 
     private let headerLabel = PassthroughLabel(
         text: L10n.tr("WORKSPACES"),
@@ -377,6 +395,7 @@ final class SidebarView: NSView {
                     isSelected: workspaceSelected && activeSessionID == session.id,
                 )
                 sessionRow.onSelect = { [weak self] in self?.onSelectSession?(session.id) }
+                sessionRow.onRename = { [weak self] in self?.onRenameSession?(session.id) }
                 documentView.addSubview(sessionRow)
                 rows.append(sessionRow)
             }

@@ -61,6 +61,7 @@ public enum AthenalCommandID: String, CaseIterable, Codable, Sendable {
     case newSessionWithProfile
     case newSessionWithRunner
     case newWorkspace
+    case renameSession
     case closeView
     case closeTab
     case endSession
@@ -104,6 +105,7 @@ public enum AthenalCommands {
         .init(id: .newSessionWithProfile, title: AthenalL10n.tr("New Session with Profile…"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "t", modifiers: [.command, .shift])),
         .init(id: .newSessionWithRunner, title: AthenalL10n.tr("New Session with Runner…"), group: AthenalL10n.tr("Session"), defaultCombo: .unbound),
         .init(id: .newWorkspace, title: AthenalL10n.tr("New Workspace…"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "n", modifiers: [.command, .shift])),
+        .init(id: .renameSession, title: AthenalL10n.tr("Rename Session…"), group: AthenalL10n.tr("Session"), defaultCombo: .unbound),
         .init(id: .closeView, title: AthenalL10n.tr("Close View"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "w", modifiers: [.command])),
         .init(id: .closeTab, title: AthenalL10n.tr("Close Tab"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "w", modifiers: [.command, .option])),
         .init(id: .endSession, title: AthenalL10n.tr("End Session…"), group: AthenalL10n.tr("Session"), defaultCombo: .unbound),

@@ -80,6 +80,13 @@ enum MainMenu {
             settings: settings,
             to: fileMenu,
         )
+        addCommand(
+            .renameSession,
+            action: #selector(AppDelegate.renameSessionFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: fileMenu,
+        )
         fileMenu.addItem(.separator())
         addCommand(
             .endSession,

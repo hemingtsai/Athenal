@@ -97,6 +97,8 @@ final class GeneralSettingsView: FlippedView, NSTextFieldDelegate {
         }
         openLoginItemsButton.target = self
         notificationSettingsButton.target = self
+        openLoginItemsButton.alignment = .left
+        notificationSettingsButton.alignment = .left
         retentionDaysField.delegate = self
         retentionTotalField.delegate = self
         retentionDaysField.setAccessibilityLabel(L10n.tr("Closed session retention days"))
@@ -207,38 +209,49 @@ final class GeneralSettingsView: FlippedView, NSTextFieldDelegate {
 
     override func layout() {
         super.layout()
-        titleLabel.frame = NSRect(x: 28, y: 28, width: bounds.width - 56, height: 30)
-        subtitleLabel.frame = NSRect(x: 28, y: 64, width: bounds.width - 56, height: 16)
-        launchAtLoginCheckbox.frame = NSRect(x: 28, y: 108, width: 360, height: 22)
+        let pageInset = SettingsLayout.pageInset
+        titleLabel.frame = NSRect(x: pageInset, y: 28, width: bounds.width - 56, height: 30)
+        subtitleLabel.frame = NSRect(x: pageInset, y: 64, width: bounds.width - 56, height: 16)
+        launchAtLoginCheckbox.frame = NSRect(x: pageInset, y: 108, width: 360, height: 22)
         launchDescription.frame = NSRect(x: 52, y: 138, width: bounds.width - 80, height: 16)
-        statusLabel.frame = NSRect(x: 28, y: 164, width: bounds.width - 56, height: 16)
+        statusLabel.frame = NSRect(x: 52, y: 164, width: bounds.width - 80, height: 16)
         let buttonSize = openLoginItemsButton.intrinsicContentSize
         openLoginItemsButton.frame = NSRect(
-            x: 28,
+            x: 52,
             y: 188,
             width: max(80, buttonSize.width),
-            height: max(22, buttonSize.height),
+            height: max(SettingsLayout.controlHeight, buttonSize.height),
         )
-        sectionHairline.frame = NSRect(x: 28, y: 228, width: bounds.width - 56, height: 1)
-        notificationsCheckbox.frame = NSRect(x: 28, y: 250, width: 360, height: 22)
+        sectionHairline.frame = NSRect(x: pageInset, y: 228, width: bounds.width - 56, height: 1)
+        notificationsCheckbox.frame = NSRect(x: pageInset, y: 250, width: 360, height: 22)
         notificationsDescription.frame = NSRect(x: 52, y: 280, width: bounds.width - 80, height: 16)
         let notificationButtonSize = notificationSettingsButton.intrinsicContentSize
         notificationSettingsButton.frame = NSRect(
-            x: 28,
+            x: 52,
             y: 308,
             width: max(120, notificationButtonSize.width),
-            height: max(22, notificationButtonSize.height),
+            height: max(SettingsLayout.controlHeight, notificationButtonSize.height),
         )
-        retentionHairline.frame = NSRect(x: 28, y: 350, width: bounds.width - 56, height: 1)
-        retentionTitle.frame = NSRect(x: 28, y: 370, width: bounds.width - 56, height: 18)
-        retentionDescription.frame = NSRect(x: 28, y: 394, width: bounds.width - 56, height: 16)
-        retentionDaysLabel.frame = NSRect(x: 28, y: 430, width: 190, height: 16)
-        retentionDaysField.frame = NSRect(x: 224, y: 426, width: 64, height: 24)
-        retentionDaysSuffix.frame = NSRect(x: 296, y: 430, width: 40, height: 16)
-        retentionTotalLabel.frame = NSRect(x: 28, y: 466, width: 190, height: 16)
-        retentionTotalField.frame = NSRect(x: 224, y: 462, width: 80, height: 24)
-        retentionTotalSuffix.frame = NSRect(x: 312, y: 466, width: 40, height: 16)
-        retentionNote.frame = NSRect(x: 28, y: 500, width: bounds.width - 56, height: 16)
+        retentionHairline.frame = NSRect(x: pageInset, y: 350, width: bounds.width - 56, height: 1)
+        retentionTitle.frame = NSRect(x: pageInset, y: 370, width: bounds.width - 56, height: 18)
+        retentionDescription.frame = NSRect(x: pageInset, y: 394, width: bounds.width - 56, height: 16)
+        retentionDaysLabel.frame = SettingsLayout.labelFrame(top: 426)
+        retentionDaysField.frame = SettingsLayout.fieldFrame(top: 426, width: 64)
+        retentionDaysSuffix.frame = NSRect(
+            x: SettingsLayout.controlX + 64 + SettingsLayout.selectorGap,
+            y: 430,
+            width: 40,
+            height: 16,
+        )
+        retentionTotalLabel.frame = SettingsLayout.labelFrame(top: 462)
+        retentionTotalField.frame = SettingsLayout.fieldFrame(top: 462, width: 80)
+        retentionTotalSuffix.frame = NSRect(
+            x: SettingsLayout.controlX + 80 + SettingsLayout.selectorGap,
+            y: 466,
+            width: 40,
+            height: 16,
+        )
+        retentionNote.frame = NSRect(x: pageInset, y: 500, width: bounds.width - 56, height: 16)
     }
 
     override func viewDidChangeEffectiveAppearance() {

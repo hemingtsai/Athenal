@@ -24,7 +24,7 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
-    private let runnerPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let runnerPopup = AthenalPopUpButton(frame: .zero, pullsDown: false)
     private let addButton: NSButton
     private let removeButton: NSButton
     private let nameLabel = PassthroughLabel(
@@ -78,7 +78,6 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
 
         runnerPopup.target = self
         runnerPopup.action = #selector(runnerSelectionChanged(_:))
-        runnerPopup.font = AthenalFont.serif(size: 12)
         runnerPopup.setAccessibilityLabel(L10n.tr("Runner"))
 
         nameField.font = AthenalFont.serif(size: 13)
@@ -128,22 +127,24 @@ final class RunnersSettingsView: FlippedView, NSTextFieldDelegate {
 
     override func layout() {
         super.layout()
-        titleLabel.frame = NSRect(x: 28, y: 28, width: bounds.width - 56, height: 30)
-        subtitleLabel.frame = NSRect(x: 28, y: 64, width: bounds.width - 56, height: 16)
-        runnerLabel.frame = NSRect(x: 28, y: 109, width: 112, height: 16)
-        runnerPopup.frame = NSRect(x: 148, y: 100, width: 260, height: 26)
-        addButton.frame = NSRect(x: 416, y: 100, width: 26, height: 26)
-        removeButton.frame = NSRect(x: 446, y: 100, width: 26, height: 26)
+        let pageInset = SettingsLayout.pageInset
+        titleLabel.frame = NSRect(x: pageInset, y: 28, width: bounds.width - 56, height: 30)
+        subtitleLabel.frame = NSRect(x: pageInset, y: 64, width: bounds.width - 56, height: 16)
 
-        let fieldX: CGFloat = 148
-        let fieldWidth = max(80, bounds.width - fieldX - 28)
-        nameLabel.frame = NSRect(x: 28, y: 152, width: 112, height: 16)
-        nameField.frame = NSRect(x: fieldX, y: 148, width: fieldWidth, height: 24)
-        targetLabel.frame = NSRect(x: 28, y: 196, width: 112, height: 16)
-        targetField.frame = NSRect(x: fieldX, y: 192, width: fieldWidth, height: 24)
+        runnerLabel.frame = SettingsLayout.labelFrame(top: SettingsLayout.selectorRowTop)
+        let selectorFrames = SettingsLayout.selectorFrames(pageWidth: bounds.width)
+        runnerPopup.frame = selectorFrames.popup
+        addButton.frame = selectorFrames.add
+        removeButton.frame = selectorFrames.remove
 
-        noteLabel.frame = NSRect(x: 28, y: 240, width: bounds.width - 56, height: 16)
-        messageLabel.frame = NSRect(x: 28, y: 276, width: bounds.width - 56, height: 16)
+        let fieldWidth = SettingsLayout.fieldWidth(pageWidth: bounds.width)
+        nameLabel.frame = SettingsLayout.labelFrame(top: 148)
+        nameField.frame = SettingsLayout.fieldFrame(top: 148, width: fieldWidth)
+        targetLabel.frame = SettingsLayout.labelFrame(top: 192)
+        targetField.frame = SettingsLayout.fieldFrame(top: 192, width: fieldWidth)
+
+        noteLabel.frame = NSRect(x: pageInset, y: 240, width: bounds.width - 56, height: 16)
+        messageLabel.frame = NSRect(x: pageInset, y: 276, width: bounds.width - 56, height: 16)
     }
 
     // MARK: - Selection

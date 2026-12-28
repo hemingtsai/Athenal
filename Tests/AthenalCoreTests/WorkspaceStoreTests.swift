@@ -66,12 +66,13 @@ final class WorkspaceStoreTests: XCTestCase {
 
         let loaded = try XCTUnwrap(try store.load())
         let workspace = try XCTUnwrap(loaded.workspaces.first)
-        XCTAssertEqual(loaded.version, 6)
+        XCTAssertEqual(loaded.version, 7)
         XCTAssertTrue(loaded.profiles.isEmpty)
         XCTAssertTrue(loaded.settings.notificationsEnabled)
         XCTAssertEqual(loaded.settings.sessionSnapshotRetentionDays, 7)
         XCTAssertEqual(loaded.settings.sessionSnapshotTotalMegabytes, 256)
         XCTAssertEqual(loaded.runners, [AthenalRunner.local()])
+        XCTAssertTrue(loaded.sessionTitles.isEmpty)
         XCTAssertEqual(workspace.tabs.count, 1)
         XCTAssertEqual(workspace.tabs.first?.panes.first?.sessionID, "s2")
         XCTAssertEqual(workspace.selectedTabID, workspace.tabs.first?.id)
@@ -122,6 +123,22 @@ final class WorkspaceStoreTests: XCTestCase {
         try store.save(state)
         let loaded = try XCTUnwrap(try store.load())
         XCTAssertEqual(loaded.remoteSessions["session-id"], record)
-        XCTAssertEqual(loaded.version, 6)
+        XCTAssertEqual(loaded.version, 7)
+    }
+
+    func testSessionTitleOverridesRoundTrip() throws {
+        let (store, directory) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let state = AthenalUIState(sessionTitles: [
+            "session-1": "Build logs",
+            "session-2": "生产环境",
+        ])
+        try store.save(state)
+
+        let loaded = try XCTUnwrap(try store.load())
+        XCTAssertEqual(loaded.sessionTitles["session-1"], "Build logs")
+        XCTAssertEqual(loaded.sessionTitles["session-2"], "生产环境")
+        XCTAssertEqual(loaded.version, 7)
     }
 }

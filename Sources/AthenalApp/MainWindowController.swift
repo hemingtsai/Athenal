@@ -89,6 +89,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         contentView.sidebar.onNewWorkspace = { [weak self] in self?.promptForNewWorkspace() }
         contentView.sidebar.onRenameWorkspace = { [weak self] id in self?.promptForRenameWorkspace(id) }
         contentView.sidebar.onNewSession = { [weak self] id in self?.createNewSession(in: id) }
+        contentView.sidebar.onRenameSession = { [weak self] id in self?.promptForRenameSession(id) }
     }
 
     override func showWindow(_ sender: Any?) {
@@ -119,6 +120,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func reconnectSessionAction(_ sender: Any?) {
         reconnectActiveSession()
+    }
+
+    @objc func renameSessionAction(_ sender: Any?) {
+        renameActiveSession()
     }
 
     @objc func toggleSidebarAction(_ sender: Any?) {
@@ -361,7 +366,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 guard let summary = model.session(id) else { return nil }
                 return SidebarSessionItem(
                     id: id,
-                    title: summary.title,
+                    title: model.title(forSession: id),
                     isRunning: summary.isRunning,
                     runnerName: summary.sshTarget == nil ? L10n.tr("local") : model.runnerDisplayName(forSession: id),
                     hasUnread: model.unreadSessionIDs.contains(id),
@@ -573,7 +578,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 guard let summary = model.session(sessionID) else { continue }
                 let cwd = (summary.cwd as NSString).abbreviatingWithTildeInPath
                 items.append(PaletteItem(
-                    title: summary.title,
+                    title: model.title(forSession: sessionID),
                     detail: L10n.fmt("%@ · %@", workspace.name, cwd),
                     keywords: L10n.tr("session"),
                     perform: { [weak self] in self?.model.openSession(sessionID) },
@@ -601,6 +606,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 self.confirmEndActiveSession()
             case .reconnectSession:
                 self.reconnectActiveSession()
+            case .renameSession:
+                self.renameActiveSession()
             case .newWorkspace:
                 self.promptForNewWorkspace()
             case .closeView:
@@ -642,7 +649,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let candidates = model.runners.filter { $0.isLocal || $0.resolvedSSHTarget != nil }
         guard !candidates.isEmpty else { return }
 
-        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 26), pullsDown: false)
+        let popup = AthenalPopUpButton(
+            frame: NSRect(x: 0, y: 0, width: 360, height: SettingsLayout.controlHeight),
+            pullsDown: false,
+        )
         popup.setAccessibilityLabel(L10n.tr("Runner"))
         for runner in candidates {
             let title: String
@@ -755,7 +765,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let profiles = model.profiles
         guard !profiles.isEmpty else { return }
 
-        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+        let popup = AthenalPopUpButton(
+            frame: NSRect(x: 0, y: 0, width: 260, height: SettingsLayout.controlHeight),
+            pullsDown: false,
+        )
         popup.setAccessibilityLabel(L10n.tr("Profile"))
         for profile in profiles {
             let title = profile.isDefault && profile.name.lowercased() != "default"
@@ -839,6 +852,23 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             confirmTitle: L10n.tr("Rename"),
         ) { [weak self] name in
             self?.model.renameWorkspace(id, to: name)
+        }
+    }
+
+    private func renameActiveSession() {
+        guard let sessionID = model.activeSessionID, model.session(sessionID) != nil else { return }
+        promptForRenameSession(sessionID)
+    }
+
+    private func promptForRenameSession(_ sessionID: String) {
+        guard model.session(sessionID) != nil else { return }
+        promptForName(
+            title: L10n.tr("Rename Session"),
+            message: L10n.tr("Choose a new name for this session."),
+            defaultValue: model.title(forSession: sessionID),
+            confirmTitle: L10n.tr("Rename"),
+        ) { [weak self] name in
+            self?.model.renameSession(sessionID, title: name)
         }
     }
 

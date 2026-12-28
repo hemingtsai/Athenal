@@ -42,6 +42,7 @@
 "Changes save automatically. Only new local sessions use profiles." = "Changes save automatically. Only new local sessions use profiles.";
 "Changes save automatically. Shortcuts use ⌘, ⌥, or ⌃." = "Changes save automatically. Shortcuts use ⌘, ⌥, or ⌃.";
 "Choose a local profile for the new session." = "Choose a local profile for the new session.";
+"Choose a new name for this session." = "Choose a new name for this session.";
 "Choose a new name for this workspace." = "Choose a new name for this workspace.";
 "Choose where the new session runs. Local sessions use the default profile. Add or edit remote runners in Settings > Runners." = "Choose where the new session runs. Local sessions use the default profile. Add or edit remote runners in Settings > Runners.";
 "Click a command to record. Escape cancels; Delete clears." = "Click a command to record. Escape cancels; Delete clears.";
@@ -151,6 +152,8 @@
 "Remove profile" = "Remove profile";
 "Remove runner" = "Remove runner";
 "Rename" = "Rename";
+"Rename Session" = "Rename Session";
+"Rename Session…" = "Rename Session…";
 "Rename Workspace" = "Rename Workspace";
 "Rename Workspace…" = "Rename Workspace…";
 "Restore Defaults" = "Restore Defaults";

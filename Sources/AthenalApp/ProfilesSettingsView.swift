@@ -24,7 +24,7 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
         font: AthenalFont.serif(size: 12),
         color: AthenalColor.textSecondary,
     )
-    private let profilePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let profilePopup = AthenalPopUpButton(frame: .zero, pullsDown: false)
     private let addButton: NSButton
     private let removeButton: NSButton
 
@@ -101,7 +101,6 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
 
         profilePopup.target = self
         profilePopup.action = #selector(profileSelectionChanged(_:))
-        profilePopup.font = AthenalFont.serif(size: 12)
         profilePopup.setAccessibilityLabel(L10n.tr("Profile"))
 
         nameField.font = AthenalFont.serif(size: 13)
@@ -199,30 +198,31 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
 
     override func layout() {
         super.layout()
-        titleLabel.frame = NSRect(x: 28, y: 28, width: bounds.width - 56, height: 30)
-        subtitleLabel.frame = NSRect(x: 28, y: 64, width: bounds.width - 56, height: 16)
+        let pageInset = SettingsLayout.pageInset
+        titleLabel.frame = NSRect(x: pageInset, y: 28, width: bounds.width - 56, height: 30)
+        subtitleLabel.frame = NSRect(x: pageInset, y: 64, width: bounds.width - 56, height: 16)
 
-        profileLabel.frame = NSRect(x: 28, y: 105, width: 112, height: 16)
-        profilePopup.frame = NSRect(x: 148, y: 100, width: 220, height: 26)
-        addButton.frame = NSRect(x: 376, y: 100, width: 26, height: 26)
-        removeButton.frame = NSRect(x: 406, y: 100, width: 26, height: 26)
+        profileLabel.frame = SettingsLayout.labelFrame(top: SettingsLayout.selectorRowTop)
+        let selectorFrames = SettingsLayout.selectorFrames(pageWidth: bounds.width)
+        profilePopup.frame = selectorFrames.popup
+        addButton.frame = selectorFrames.add
+        removeButton.frame = selectorFrames.remove
 
-        let fieldX: CGFloat = 148
-        let fieldWidth = max(80, bounds.width - fieldX - 28)
+        let fieldX = SettingsLayout.controlX
+        let fieldWidth = SettingsLayout.fieldWidth(pageWidth: bounds.width)
 
-        place(label: nameLabel, field: nameField, top: 148, fieldX: fieldX, fieldWidth: fieldWidth)
+        place(label: nameLabel, field: nameField, top: 148, fieldWidth: fieldWidth)
         defaultCheckbox.frame = NSRect(x: fieldX, y: 184, width: 300, height: 22)
-        place(label: shellLabel, field: shellField, top: 220, fieldX: fieldX, fieldWidth: fieldWidth)
-        place(label: argumentsLabel, field: argumentsField, top: 256, fieldX: fieldX, fieldWidth: fieldWidth)
+        place(label: shellLabel, field: shellField, top: 220, fieldWidth: fieldWidth)
+        place(label: argumentsLabel, field: argumentsField, top: 256, fieldWidth: fieldWidth)
         place(
             label: workingDirectoryLabel,
             field: workingDirectoryField,
             top: 292,
-            fieldX: fieldX,
             fieldWidth: fieldWidth,
         )
 
-        environmentLabel.frame = NSRect(x: 28, y: 334, width: 112, height: 16)
+        environmentLabel.frame = SettingsLayout.labelFrame(top: 328)
         environmentScrollView.frame = NSRect(x: fieldX, y: 328, width: fieldWidth, height: 90)
         let contentSize = environmentScrollView.contentSize
         if contentSize.width > 0, contentSize.height > 0 {
@@ -234,19 +234,18 @@ final class ProfilesSettingsView: FlippedView, NSTextFieldDelegate, NSTextViewDe
             }
         }
 
-        place(label: startupLabel, field: startupField, top: 432, fieldX: fieldX, fieldWidth: fieldWidth)
-        messageLabel.frame = NSRect(x: 28, y: 474, width: bounds.width - 56, height: 16)
+        place(label: startupLabel, field: startupField, top: 432, fieldWidth: fieldWidth)
+        messageLabel.frame = NSRect(x: pageInset, y: 474, width: bounds.width - 56, height: 16)
     }
 
     private func place(
         label: NSTextField,
         field: NSTextField,
         top: CGFloat,
-        fieldX: CGFloat,
         fieldWidth: CGFloat,
     ) {
-        label.frame = NSRect(x: 28, y: top + 4, width: 112, height: 16)
-        field.frame = NSRect(x: fieldX, y: top, width: fieldWidth, height: 24)
+        label.frame = SettingsLayout.labelFrame(top: top)
+        field.frame = SettingsLayout.fieldFrame(top: top, width: fieldWidth)
     }
 
     // MARK: - Popup and selection

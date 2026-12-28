@@ -118,11 +118,14 @@ final class AppModel {
     }
 
     func title(forSession id: String) -> String {
-        sessions[id]?.title ?? L10n.tr("Session")
+        if let customTitle = state.sessionTitles[id], !customTitle.isEmpty {
+            return customTitle
+        }
+        return sessions[id]?.title ?? L10n.tr("Session")
     }
 
     func title(forPane pane: AthenalPane) -> String {
-        sessions[pane.sessionID]?.title ?? L10n.tr("Session")
+        title(forSession: pane.sessionID)
     }
 
     func title(forTab tab: AthenalTab) -> String {
@@ -226,6 +229,7 @@ final class AppModel {
             state.workspaces[index] = workspace
         }
         state.remoteSessions = state.remoteSessions.filter { liveIDs.contains($0.key) }
+        state.sessionTitles = state.sessionTitles.filter { liveIDs.contains($0.key) }
     }
 
     private func installHostObservers() {
@@ -304,7 +308,7 @@ final class AppModel {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         onNotification?(
             sessionID,
-            summary.title,
+            title(forSession: sessionID),
             customTitle?.isEmpty == false ? customTitle : nil,
             body,
         )
@@ -789,6 +793,29 @@ final class AppModel {
         summary.title = title
         sessions[sessionID] = summary
         host.setTitle(sessionID: sessionID, title: title)
+        notify()
+    }
+
+    /// Stores a user-visible Session name without changing the terminal's
+    /// runtime title. Entering the current terminal title again clears the
+    /// override and returns the Session to its automatic title.
+    func renameSession(_ sessionID: String, title: String) {
+        guard let summary = sessions[sessionID] else { return }
+        let cleaned = title
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\t", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        let newTitle = String(cleaned.prefix(512))
+
+        if newTitle == summary.title {
+            guard state.sessionTitles.removeValue(forKey: sessionID) != nil else { return }
+        } else {
+            guard state.sessionTitles[sessionID] != newTitle else { return }
+            state.sessionTitles[sessionID] = newTitle
+        }
+        persist()
         notify()
     }
 
