@@ -73,9 +73,12 @@ directory. Noto Serif SC and IBM Plex Mono are bundled for the interface,
 identifiers and terminal, with a custom icon and terminal palette. The
 interface, settings, dialogs, Daemon menus, and terminal notifications are
 available in English and Simplified Chinese. Workspace state is owned by the
-Daemon. Sessions can be given a persistent display name from the sidebar
-context menu or File → Rename Session… without changing the terminal's
-runtime title. Release validation is recorded in
+Daemon. Local Sessions automatically take the name of their foreground program
+(for example `zsh`, `vim`, or `node`) and can be given a persistent display
+name from the sidebar or tab context menu, by double-clicking a tab, or through
+File → Rename Session…. Closing a tab or its × ends the Session(s) shown in
+that tab and closes every view of them; Close View removes only that pane view.
+Release validation is recorded in
 [docs/release-validation.md](docs/release-validation.md).
 
 ## Development checks

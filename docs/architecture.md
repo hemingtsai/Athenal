@@ -53,6 +53,11 @@ Session Host (one process per logged-in user)
 - The Host owns PTY/SSH connectors, a bounded 32 MiB raw replay journal per
   Session, and process metadata. It does not render terminal content; each GUI
   view emulates through libghostty's in-memory terminal backend.
+- For running local Sessions the Host samples the foreground process group of
+  the PTY, publishes the executable name as the automatic Session title, and
+  keeps snapshots in step. Remote Sessions keep their Runner/SSH label. The GUI
+  deliberately ignores Ghostty's directory/command title callbacks so they
+  cannot overwrite the process name.
 - A view attaches by replaying the Session's journal, then follows live output.
   Mirrored and reattached views are rebuilt from that bounded history, which is
   the current resynchronisation mechanism.
@@ -107,8 +112,9 @@ The current development tree implements:
   and a confirmed Quit that ends local sessions, retains their closed-session
   history, and asks separately about remote sessions;
 - binary split trees with draggable dividers, pane headers that appear only in
-  split tabs, focus transfer, close-view/close-tab actions, and mirrored panes
-  of one Session;
+  split tabs, focus transfer, and mirrored panes of one Session. Close View
+  detaches one pane; closing a tab (including its × button) ends every Session
+  shown in that tab and removes their other views;
 - versioned layout persistence (version 1's flat tab list migrates to pane
   trees), including per-tab focused-pane state;
 - GUI and Daemon lifetime separation: quitting the GUI leaves the Daemon and
@@ -118,9 +124,11 @@ The current development tree implements:
   keybinding editor with live shortcut recording, conflict detection, unbinding
   and restore-defaults. General, Profiles, and Runners share aligned label and
   control columns, with flat custom-drawn selectors;
-- persistent Session display names editable from the sidebar context menu or
-  File → Rename Session…, shown consistently in the sidebar, tabs, pane
-  headers, Quick Open, and notifications;
+- persistent Session display names editable from the sidebar or tab context
+  menu, by double-clicking a tab, or through File → Rename Session…, shown
+  consistently in the sidebar, tabs, pane headers, Quick Open, and
+  notifications. Without an override, a local Session uses its running
+  program's executable name;
 - New Session with Profile, Command Palette, and Quick Open, all driven from the
   persisted keymap so menu shortcuts and palette displays stay in sync;
 - desktop notifications from OSC 9, OSC 777 and long-running command completion
