@@ -84,6 +84,9 @@ through File → Rename Session…. Closing a Screen or its × ends the Session(
 shown in that Screen and closes every view of them; Close View removes only
 that pane view. Deleting a Workspace ends all of its Sessions after
 confirmation; Sessions not shown in a Screen appear in the Background group.
+The menu-bar Daemon shows Workspace, Session, running, and unread counts;
+lists Workspaces and Sessions for direct opening; and opens Quick Open through
+“Search Sessions…” even when the GUI has to be launched first.
 Release validation is recorded in
 [docs/release-validation.md](docs/release-validation.md).
 

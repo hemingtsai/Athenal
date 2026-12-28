@@ -47,6 +47,12 @@ Session Host (one process per logged-in user)
   current state document. It
   starts at login as an SMAppService login item. A normal Quit exits
   successfully; the GUI starts the helper again on demand.
+- The Daemon's status menu summarizes Workspace and Session counts, running
+  Sessions, and unread notifications. It lists Workspaces and recent Sessions
+  as direct-jump actions and exposes “Search Sessions…”, which opens the GUI's
+  Quick Open. Menu actions are queued in the Daemon and consumed through the
+  `takeAction` IPC operation, so the same path works when the GUI is closed and
+  has to be launched by the menu action.
 - The Session Host owns live terminals, terminal mirrors, PTY/SSH connectors,
   shell-integration state, notification events, and local closed-session
   snapshot files. It survives a Daemon or GUI exit. A Host crash interrupts
