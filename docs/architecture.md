@@ -36,10 +36,11 @@ Session Host (one process per logged-in user)
   '- ssh -> remote tmux sessions
 ```
 
-- The Daemon persists workspaces, local profiles, runners, remote Session
-  records, settings (including keymap overrides), and window/tab/pane layout in
-  the current state document. It starts at login as an SMAppService login item.
-  A normal Quit exits successfully; the GUI starts the helper again on demand.
+- The Daemon persists workspaces, optional per-Session display titles, local
+  profiles, runners, remote Session records, settings (including keymap
+  overrides), and window/tab/pane layout in the current state document. It
+  starts at login as an SMAppService login item. A normal Quit exits
+  successfully; the GUI starts the helper again on demand.
 - The Session Host owns live terminals, terminal mirrors, PTY/SSH connectors,
   shell-integration state, notification events, and local closed-session
   snapshot files. It survives a Daemon or GUI exit. A Host crash interrupts
@@ -84,8 +85,13 @@ Session Host (one process per logged-in user)
   metadata, and final screens return after a Host restart or full quit.
 - There are no per-session output logs; snapshot retention is the only
   terminal-content persistence.
-- The workspace document and snapshot metadata carry versions. Migrations fill
-  newer defaults.
+- The workspace document carries user-chosen Session display titles separately
+  from the Host's runtime title. The override survives GUI and Daemon restarts,
+  is removed when the Session is removed, and falls back to the runtime title
+  when absent.
+- The workspace document and snapshot metadata carry versions. State version 7
+  adds the Session-title map; older documents decode it as empty. Migrations
+  fill newer defaults.
 
 ## Implementation status
 
@@ -110,7 +116,11 @@ The current development tree implements:
 - a Settings window with Launch at Login control, local profiles (shell,
   arguments, environment, working directory, startup command), and a
   keybinding editor with live shortcut recording, conflict detection, unbinding
-  and restore-defaults;
+  and restore-defaults. General, Profiles, and Runners share aligned label and
+  control columns, with flat custom-drawn selectors;
+- persistent Session display names editable from the sidebar context menu or
+  File → Rename Session…, shown consistently in the sidebar, tabs, pane
+  headers, Quick Open, and notifications;
 - New Session with Profile, Command Palette, and Quick Open, all driven from the
   persisted keymap so menu shortcuts and palette displays stay in sync;
 - desktop notifications from OSC 9, OSC 777 and long-running command completion
