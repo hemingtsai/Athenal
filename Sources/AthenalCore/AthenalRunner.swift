@@ -5,6 +5,20 @@ public enum AthenalRunnerKind: String, Codable, Sendable {
     case remote
 }
 
+/// Semantic accent colors offered to Runners. The UI resolves each token to
+/// light- and dark-appearance variants, so the stored state never contains
+/// raw color values.
+public enum AthenalRunnerAccent: String, CaseIterable, Codable, Sendable {
+    case red
+    case orange
+    case amber
+    case green
+    case teal
+    case blue
+    case purple
+    case pink
+}
+
 /// A place a Session can run: the built-in local shell or a remote SSH target
 /// that Athenal connects to with `ssh` and `tmux`.
 public struct AthenalRunner: Codable, Sendable, Equatable, Identifiable {
@@ -14,17 +28,20 @@ public struct AthenalRunner: Codable, Sendable, Equatable, Identifiable {
     public var name: String
     public var kind: AthenalRunnerKind
     public var sshTarget: String?
+    public var accent: AthenalRunnerAccent?
 
     public init(
         id: UUID = UUID(),
         name: String,
         kind: AthenalRunnerKind,
         sshTarget: String? = nil,
+        accent: AthenalRunnerAccent? = nil,
     ) {
         self.id = id
         self.name = name
         self.kind = kind
         self.sshTarget = sshTarget
+        self.accent = accent
     }
 
     public static func local() -> AthenalRunner {

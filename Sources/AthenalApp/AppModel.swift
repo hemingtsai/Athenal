@@ -122,6 +122,13 @@ final class AppModel {
         return nil
     }
 
+    /// Sessions belonging to a Workspace but not currently shown in any of its
+    /// Screens. They stay reachable through the Sidebar's Background group.
+    func backgroundSessionIDs(in workspace: AthenalWorkspace) -> [String] {
+        let displayed = Set(workspace.tabs.flatMap(\.referencedSessionIDs))
+        return workspace.sessionIDs.filter { !displayed.contains($0) }
+    }
+
     func session(_ id: String) -> HostSessionSummary? {
         sessions[id]
     }
@@ -374,6 +381,30 @@ final class AppModel {
         notify()
     }
 
+    /// Removes a Workspace after its Sessions have been ended. The final
+    /// Workspace is replaced with a fresh empty default.
+    func deleteWorkspace(_ id: UUID, fallbackName: String) {
+        guard state.deletingWorkspace(id, fallbackName: fallbackName) else { return }
+        let cleared = clearUnreadForSelectedTab()
+        persist()
+        notify()
+        if cleared {
+            publishUnreadCount()
+        }
+    }
+
+    func toggleScreenExpanded(_ screenID: UUID) {
+        for workspaceIndex in state.workspaces.indices {
+            guard let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == screenID }) else {
+                continue
+            }
+            state.workspaces[workspaceIndex].tabs[tabIndex].isExpanded.toggle()
+            persist()
+            notify()
+            return
+        }
+    }
+
     func replaceProfiles(_ profiles: [AthenalProfile]) {
         state.profiles = profiles
         normalizeProfiles()
@@ -443,7 +474,7 @@ final class AppModel {
 
     /// Creates a local session and splits the focused pane. The new session
     /// starts in the focused session's working directory and receives focus.
-    func splitActivePane(axis: AthenalSplitAxis) async throws {
+    func splitActivePane(placement: AthenalPanePlacement) async throws {
         guard let tab = selectedTab,
               let paneID = tab.focusedPaneID,
               let focusedPane = tab.panes.first(where: { $0.id == paneID }),
@@ -476,7 +507,7 @@ final class AppModel {
         }
         var updated = state.workspaces[workspaceIndex].tabs[tabIndex]
         let newPane = AthenalPane(sessionID: summary.id)
-        guard updated.split(paneID: paneID, axis: axis, with: newPane) else { return }
+        guard updated.split(paneID: paneID, placement: placement, with: newPane) else { return }
         state.workspaces[workspaceIndex].tabs[tabIndex] = updated
         state.workspaces[workspaceIndex].selectedTabID = updated.id
         state.workspaces[workspaceIndex].isExpanded = true
@@ -503,24 +534,61 @@ final class AppModel {
         notify()
     }
 
-    func openSession(_ sessionID: String) {
-        guard sessions[sessionID] != nil,
-              let workspaceIndex = state.workspaces.firstIndex(where: { $0.sessionIDs.contains(sessionID) })
-        else { return }
+    func openSession(_ sessionID: String, inScreen requestedScreenID: UUID? = nil) {
+        guard sessions[sessionID] != nil else { return }
+        let workspaceIndex: Int
+        if let requestedScreenID,
+           let index = state.workspaces.firstIndex(where: { workspace in
+               workspace.tabs.contains(where: { $0.id == requestedScreenID })
+           })
+        {
+            workspaceIndex = index
+        } else if let index = state.workspaces.firstIndex(where: { $0.sessionIDs.contains(sessionID) }) {
+            workspaceIndex = index
+        } else {
+            return
+        }
         var workspace = state.workspaces[workspaceIndex]
         workspace.isExpanded = true
 
-        if let selected = workspace.selectedTab,
-           selected.panes.contains(where: { $0.sessionID == sessionID })
+        let targetTabIndex: Int
+        if let requestedScreenID,
+           let index = workspace.tabs.firstIndex(where: {
+               $0.id == requestedScreenID
+                   && $0.panes.contains(where: { $0.sessionID == sessionID })
+           })
         {
-            // Already visible in the selected tab.
-        } else if let existing = workspace.tabs.first(where: { $0.panes.contains(where: { $0.sessionID == sessionID }) }) {
-            workspace.selectedTabID = existing.id
+            targetTabIndex = index
+        } else if let selectedID = workspace.selectedTabID,
+                  let index = workspace.tabs.firstIndex(where: {
+                      $0.id == selectedID
+                          && $0.panes.contains(where: { $0.sessionID == sessionID })
+                  })
+        {
+            targetTabIndex = index
+        } else if let index = workspace.tabs.firstIndex(where: {
+            $0.panes.contains(where: { $0.sessionID == sessionID })
+        }) {
+            targetTabIndex = index
         } else {
             let tab = AthenalTab(sessionID: sessionID)
             workspace.tabs.append(tab)
-            workspace.selectedTabID = tab.id
+            targetTabIndex = workspace.tabs.count - 1
         }
+        var targetTab = workspace.tabs[targetTabIndex]
+        workspace.selectedTabID = targetTab.id
+        if let focusedPane = targetTab.focusedPaneID.flatMap({ id in
+            targetTab.panes.first(where: { $0.id == id })
+        }), focusedPane.sessionID != sessionID,
+           let matching = targetTab.panes.first(where: { $0.sessionID == sessionID })
+        {
+            targetTab.selectedPaneID = matching.id
+        } else if targetTab.focusedPaneID == nil,
+                  let matching = targetTab.panes.first(where: { $0.sessionID == sessionID })
+        {
+            targetTab.selectedPaneID = matching.id
+        }
+        workspace.tabs[targetTabIndex] = targetTab
         state.workspaces[workspaceIndex] = workspace
         state.selectedWorkspaceID = workspace.id
         let cleared = clearUnreadForSelectedTab()
@@ -549,6 +617,24 @@ final class AppModel {
         if cleared {
             publishUnreadCount()
         }
+    }
+
+    /// Exchanges two panes inside one Screen and keeps the dragged pane in
+    /// focus. Split nodes and their ratios are preserved.
+    @discardableResult
+    func swapPanes(inScreen screenID: UUID, first: UUID, second: UUID) -> Bool {
+        for workspaceIndex in state.workspaces.indices {
+            guard let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == screenID }) else {
+                continue
+            }
+            var tab = state.workspaces[workspaceIndex].tabs[tabIndex]
+            guard tab.swapPanes(first, second) else { return false }
+            state.workspaces[workspaceIndex].tabs[tabIndex] = tab
+            persist()
+            notify()
+            return true
+        }
+        return false
     }
 
     func closeTab(_ tabID: UUID) {
@@ -779,6 +865,16 @@ final class AppModel {
             return target
         }
         return L10n.tr("Local")
+    }
+
+    func runnerAccent(forSession sessionID: String) -> AthenalRunnerAccent? {
+        guard let summary = sessions[sessionID] else { return nil }
+        if let runnerID = summary.runnerID.flatMap(UUID.init(uuidString:)),
+           let runner = runner(withID: runnerID)
+        {
+            return runner.accent
+        }
+        return summary.sshTarget == nil ? localRunner.accent : nil
     }
 
     func isRemoteSession(_ sessionID: String) -> Bool {

@@ -1,21 +1,42 @@
 import AppKit
 import AthenalCore
 
+extension NSPasteboard.PasteboardType {
+    static let athenalPane = NSPasteboard.PasteboardType("app.athenal.pane")
+}
+
 @MainActor
-final class PaneHeaderView: NSView {
+final class PaneHeaderView: NSView, NSDraggingSource {
+    let paneID: UUID
+    let screenID: UUID
+    private let allowsDrag: Bool
     private var title: String
     private var isFocused: Bool
+    private var accent: AthenalRunnerAccent?
     var onFocus: (() -> Void)?
     var onClose: (() -> Void)?
 
     private var hovered = false
     private var trackingArea: NSTrackingArea?
+    private var dragStartPoint: NSPoint?
+    private var isDragging = false
 
     override var isFlipped: Bool { true }
 
-    init(title: String, isFocused: Bool) {
+    init(
+        paneID: UUID,
+        screenID: UUID,
+        title: String,
+        isFocused: Bool,
+        allowsDrag: Bool,
+        accent: AthenalRunnerAccent? = nil,
+    ) {
+        self.paneID = paneID
+        self.screenID = screenID
         self.title = title
         self.isFocused = isFocused
+        self.allowsDrag = allowsDrag
+        self.accent = accent
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -28,9 +49,10 @@ final class PaneHeaderView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(title: String, isFocused: Bool) {
+    func update(title: String, isFocused: Bool, accent: AthenalRunnerAccent?) {
         self.title = title
         self.isFocused = isFocused
+        self.accent = accent
         setAccessibilityLabel(L10n.fmt("Pane: %@", title))
         needsDisplay = true
     }
@@ -65,10 +87,14 @@ final class PaneHeaderView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        (isFocused ? AthenalColor.selected : AthenalColor.surfaceMuted).setFill()
+        let accentColor = AthenalAccentPalette.color(for: accent)
+        ((isFocused ? accentColor?.withAlphaComponent(0.18) : nil) ?? (isFocused ? AthenalColor.selected : AthenalColor.surfaceMuted)).setFill()
         bounds.fill()
 
-        if isFocused {
+        if let accentColor {
+            (isFocused ? accentColor : accentColor.withAlphaComponent(0.55)).setFill()
+            NSRect(x: 0, y: 0, width: bounds.width, height: isFocused ? 2 : 1).fill()
+        } else if isFocused {
             AthenalColor.text.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 2).fill()
         }
@@ -111,7 +137,49 @@ final class PaneHeaderView: NSView {
             onClose?()
         } else {
             onFocus?()
+            if allowsDrag {
+                dragStartPoint = point
+                isDragging = false
+            }
         }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard allowsDrag, !isDragging, let dragStartPoint else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard hypot(point.x - dragStartPoint.x, point.y - dragStartPoint.y) >= 4 else { return }
+        isDragging = true
+
+        let item = NSPasteboardItem()
+        item.setString("\(screenID.uuidString)|\(paneID.uuidString)", forType: .athenalPane)
+        let draggingItem = NSDraggingItem(pasteboardWriter: item)
+        let snapshot = NSImage(size: bounds.size)
+        snapshot.lockFocus()
+        draw(bounds)
+        snapshot.unlockFocus()
+        draggingItem.setDraggingFrame(bounds, contents: snapshot)
+        beginDraggingSession(with: [draggingItem], event: event, source: self)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragStartPoint = nil
+        isDragging = false
+    }
+
+    func draggingSession(
+        _ session: NSDraggingSession,
+        sourceOperationMaskFor context: NSDraggingContext,
+    ) -> NSDragOperation {
+        context == .withinApplication ? .move : []
+    }
+
+    func draggingSession(
+        _ session: NSDraggingSession,
+        endedAt screenPoint: NSPoint,
+        operation: NSDragOperation,
+    ) {
+        dragStartPoint = nil
+        isDragging = false
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -126,27 +194,64 @@ final class PaneHeaderView: NSView {
 }
 
 @MainActor
+final class PaneDropOverlayView: NSView {
+    override var isFlipped: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        AthenalColor.text.withAlphaComponent(0.08).setFill()
+        bounds.fill()
+        AthenalColor.text.setStroke()
+        let border = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
+        border.lineWidth = 2
+        border.stroke()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+@MainActor
 final class PaneHostView: NSView {
     let paneID: UUID
+    let screenID: UUID
     let controller: TerminalPaneController
     private let header: PaneHeaderView?
     var onFocus: (() -> Void)?
     var onClose: (() -> Void)?
+    var onDropPane: ((UUID) -> Void)?
+    private let dropOverlay = PaneDropOverlayView()
+    private var isDropTarget = false
 
     override var isFlipped: Bool { true }
 
     init(
         pane: AthenalPane,
+        screenID: UUID,
         title: String,
         isFocused: Bool,
         showsHeader: Bool,
+        accent: AthenalRunnerAccent? = nil,
         controller: TerminalPaneController,
     ) {
         self.paneID = pane.id
+        self.screenID = screenID
         self.controller = controller
 
         if showsHeader {
-            let header = PaneHeaderView(title: title, isFocused: isFocused)
+            let header = PaneHeaderView(
+                paneID: pane.id,
+                screenID: screenID,
+                title: title,
+                isFocused: isFocused,
+                allowsDrag: true,
+                accent: accent,
+            )
             self.header = header
         } else {
             header = nil
@@ -160,6 +265,9 @@ final class PaneHostView: NSView {
         }
         controller.view.translatesAutoresizingMaskIntoConstraints = true
         addSubview(controller.view)
+        dropOverlay.isHidden = true
+        addSubview(dropOverlay)
+        registerForDraggedTypes([.athenalPane])
     }
 
     @available(*, unavailable)
@@ -167,8 +275,60 @@ final class PaneHostView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(title: String, isFocused: Bool) {
-        header?.update(title: title, isFocused: isFocused)
+    func update(title: String, isFocused: Bool, accent: AthenalRunnerAccent?) {
+        header?.update(title: title, isFocused: isFocused, accent: accent)
+    }
+
+    private func draggedPaneID(from sender: NSDraggingInfo) -> UUID? {
+        guard let payload = sender.draggingPasteboard.string(forType: .athenalPane) else { return nil }
+        let parts = payload.split(separator: "|")
+        guard parts.count == 2,
+              let draggedScreenID = UUID(uuidString: String(parts[0])),
+              draggedScreenID == screenID,
+              let draggedPaneID = UUID(uuidString: String(parts[1])),
+              draggedPaneID != paneID
+        else { return nil }
+        return draggedPaneID
+    }
+
+    private func setDropTarget(_ active: Bool) {
+        guard isDropTarget != active else { return }
+        isDropTarget = active
+        dropOverlay.isHidden = !active
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let valid = draggedPaneID(from: sender) != nil
+        setDropTarget(valid)
+        return valid ? .move : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let valid = draggedPaneID(from: sender) != nil
+        setDropTarget(valid)
+        return valid ? .move : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        setDropTarget(false)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        draggedPaneID(from: sender) != nil
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let source = draggedPaneID(from: sender) else {
+            setDropTarget(false)
+            return false
+        }
+        setDropTarget(false)
+        onDropPane?(source)
+        return true
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        setDropTarget(false)
     }
 
     override func layout() {
@@ -189,6 +349,7 @@ final class PaneHostView: NSView {
             width: bounds.width,
             height: max(0, bounds.height - top),
         )
+        dropOverlay.frame = bounds
     }
 }
 

@@ -7,6 +7,14 @@ public enum AthenalSplitAxis: String, Codable, Sendable, Equatable {
     case vertical
 }
 
+/// Where a newly split pane is inserted relative to the focused pane.
+public enum AthenalPanePlacement: String, Sendable, Equatable {
+    case left
+    case right
+    case above
+    case below
+}
+
 public struct AthenalPane: Codable, Sendable, Equatable, Identifiable {
     public var id: UUID
     public var sessionID: String
@@ -80,6 +88,26 @@ public indirect enum AthenalLayoutNode: Codable, Sendable, Equatable {
         }
     }
 
+    /// Exchanges two leaf positions without changing any split node's identity,
+    /// axis, or ratio.
+    public func swappingPanes(_ first: UUID, _ second: UUID) -> AthenalLayoutNode {
+        guard first != second else { return self }
+        switch self {
+        case let .pane(id):
+            if id == first { return .pane(second) }
+            if id == second { return .pane(first) }
+            return self
+        case let .split(id, axis, ratio, firstNode, secondNode):
+            return .split(
+                id: id,
+                axis: axis,
+                ratio: ratio,
+                first: firstNode.swappingPanes(first, second),
+                second: secondNode.swappingPanes(first, second),
+            )
+        }
+    }
+
     public func updatingRatio(splitID: UUID, ratio: Double) -> AthenalLayoutNode {
         switch self {
         case .pane:
@@ -126,22 +154,58 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
     public var panes: [AthenalPane]
     public var layout: AthenalLayoutNode
     public var selectedPaneID: UUID?
+    public var isExpanded: Bool
 
     public init(
         id: UUID = UUID(),
         panes: [AthenalPane],
         layout: AthenalLayoutNode,
         selectedPaneID: UUID? = nil,
+        isExpanded: Bool = true,
     ) {
         self.id = id
         self.panes = panes
         self.layout = layout
         self.selectedPaneID = selectedPaneID ?? panes.first?.id
+        self.isExpanded = isExpanded
     }
 
-    public init(sessionID: String, paneID: UUID = UUID(), tabID: UUID = UUID()) {
+    public init(
+        sessionID: String,
+        paneID: UUID = UUID(),
+        tabID: UUID = UUID(),
+        isExpanded: Bool = true,
+    ) {
         let pane = AthenalPane(id: paneID, sessionID: sessionID)
-        self.init(id: tabID, panes: [pane], layout: .pane(pane.id), selectedPaneID: pane.id)
+        self.init(
+            id: tabID,
+            panes: [pane],
+            layout: .pane(pane.id),
+            selectedPaneID: pane.id,
+            isExpanded: isExpanded,
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, panes, layout, selectedPaneID, isExpanded
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        panes = try container.decode([AthenalPane].self, forKey: .panes)
+        layout = try container.decode(AthenalLayoutNode.self, forKey: .layout)
+        selectedPaneID = try container.decodeIfPresent(UUID.self, forKey: .selectedPaneID)
+        isExpanded = try container.decodeIfPresent(Bool.self, forKey: .isExpanded) ?? true
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(panes, forKey: .panes)
+        try container.encode(layout, forKey: .layout)
+        try container.encodeIfPresent(selectedPaneID, forKey: .selectedPaneID)
+        try container.encode(isExpanded, forKey: .isExpanded)
     }
 
     public var focusedPaneID: UUID? {
@@ -180,6 +244,60 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
         layout = layout.replacingPane(paneID, with: replacement)
         panes.append(newPane)
         selectedPaneID = newPane.id
+        return true
+    }
+
+    @discardableResult
+    public mutating func split(
+        paneID: UUID,
+        placement: AthenalPanePlacement,
+        with newPane: AthenalPane,
+        ratio: Double = 0.5,
+    ) -> Bool {
+        guard panes.contains(where: { $0.id == paneID }) else { return false }
+        let splitAxis: AthenalSplitAxis
+        let first: AthenalLayoutNode
+        let second: AthenalLayoutNode
+        switch placement {
+        case .left:
+            splitAxis = .horizontal
+            first = .pane(newPane.id)
+            second = .pane(paneID)
+        case .right:
+            splitAxis = .horizontal
+            first = .pane(paneID)
+            second = .pane(newPane.id)
+        case .above:
+            splitAxis = .vertical
+            first = .pane(newPane.id)
+            second = .pane(paneID)
+        case .below:
+            splitAxis = .vertical
+            first = .pane(paneID)
+            second = .pane(newPane.id)
+        }
+        let replacement: AthenalLayoutNode = .split(
+            id: UUID(),
+            axis: splitAxis,
+            ratio: min(0.9, max(0.1, ratio)),
+            first: first,
+            second: second,
+        )
+        layout = layout.replacingPane(paneID, with: replacement)
+        panes.append(newPane)
+        selectedPaneID = newPane.id
+        return true
+    }
+
+    /// Swaps two pane positions and keeps the dragged (first) pane focused.
+    @discardableResult
+    public mutating func swapPanes(_ first: UUID, _ second: UUID) -> Bool {
+        guard first != second,
+              panes.contains(where: { $0.id == first }),
+              panes.contains(where: { $0.id == second })
+        else { return false }
+        layout = layout.swappingPanes(first, second)
+        selectedPaneID = first
         return true
     }
 
@@ -339,7 +457,7 @@ public struct AthenalUIState: Codable, Sendable, Equatable {
     public var sessionTitles: [String: String]
 
     public init(
-        version: Int = 7,
+        version: Int = 8,
         workspaces: [AthenalWorkspace] = [],
         selectedWorkspaceID: UUID? = nil,
         profiles: [AthenalProfile] = [],
@@ -392,6 +510,38 @@ public struct AthenalUIState: Codable, Sendable, Equatable {
         try container.encode(remoteSessions, forKey: .remoteSessions)
         try container.encode(sessionTitles, forKey: .sessionTitles)
     }
+
+    /// Removes a Workspace without touching terminal processes. The caller is
+    /// responsible for ending the Workspace's Sessions first. Removing the
+    /// final Workspace creates a fresh empty default so the application always
+    /// has somewhere to open the next Session.
+    @discardableResult
+    public mutating func deletingWorkspace(
+        _ id: UUID,
+        fallbackName: String,
+    ) -> Bool {
+        guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return false }
+        let wasSelected = selectedWorkspaceID == id
+        workspaces.remove(at: index)
+        if workspaces.isEmpty {
+            let replacement = AthenalWorkspace(
+                name: fallbackName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "General"
+                    : fallbackName,
+                sortOrder: 0,
+            )
+            workspaces = [replacement]
+            selectedWorkspaceID = replacement.id
+            return true
+        }
+        for workspaceIndex in workspaces.indices {
+            workspaces[workspaceIndex].sortOrder = workspaceIndex
+        }
+        if wasSelected || selectedWorkspaceID == nil {
+            selectedWorkspaceID = workspaces[min(index, workspaces.count - 1)].id
+        }
+        return true
+    }
 }
 
 public struct AthenalWorkspaceStore: Sendable {
@@ -411,8 +561,8 @@ public struct AthenalWorkspaceStore: Sendable {
         }
         let data = try Data(contentsOf: fileURL)
         var state = try JSONDecoder().decode(AthenalUIState.self, from: data)
-        if state.version < 7 {
-            state.version = 7
+        if state.version < 8 {
+            state.version = 8
         }
         return state
     }

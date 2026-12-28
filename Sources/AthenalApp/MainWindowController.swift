@@ -86,9 +86,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         contentView.sidebar.onSelectWorkspace = { [weak self] id in self?.model.selectWorkspace(id) }
         contentView.sidebar.onToggleWorkspace = { [weak self] id in self?.model.toggleWorkspaceExpanded(id) }
-        contentView.sidebar.onSelectSession = { [weak self] id in self?.model.openSession(id) }
+        contentView.sidebar.onSelectScreen = { [weak self] id in
+            guard let self else { return }
+            self.model.selectTab(id)
+            self.scheduleFocus()
+        }
+        contentView.sidebar.onToggleScreen = { [weak self] id in self?.model.toggleScreenExpanded(id) }
+        contentView.sidebar.onSelectSession = { [weak self] id, screenID in
+            guard let self else { return }
+            self.model.openSession(id, inScreen: screenID)
+            self.scheduleFocus()
+        }
         contentView.sidebar.onNewWorkspace = { [weak self] in self?.promptForNewWorkspace() }
         contentView.sidebar.onRenameWorkspace = { [weak self] id in self?.promptForRenameWorkspace(id) }
+        contentView.sidebar.onDeleteWorkspace = { [weak self] id in self?.promptForDeleteWorkspace(id) }
         contentView.sidebar.onNewSession = { [weak self] id in self?.createNewSession(in: id) }
         contentView.sidebar.onRenameSession = { [weak self] id in self?.promptForRenameSession(id) }
     }
@@ -145,6 +156,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         promptForNewWorkspace()
     }
 
+    @objc func deleteWorkspaceAction(_ sender: Any?) {
+        guard let workspace = model.selectedWorkspace else { return }
+        promptForDeleteWorkspace(workspace.id)
+    }
+
     @objc func showSettingsAction(_ sender: Any?) {
         if settingsController == nil {
             settingsController = SettingsWindowController(model: model)
@@ -161,11 +177,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func splitRightAction(_ sender: Any?) {
-        splitActivePane(axis: .horizontal)
+        splitActivePane(placement: .right)
     }
 
     @objc func splitDownAction(_ sender: Any?) {
-        splitActivePane(axis: .vertical)
+        splitActivePane(placement: .below)
+    }
+
+    @objc func splitLeftAction(_ sender: Any?) {
+        splitActivePane(placement: .left)
+    }
+
+    @objc func splitUpAction(_ sender: Any?) {
+        splitActivePane(placement: .above)
     }
 
     @objc func mirrorRightAction(_ sender: Any?) {
@@ -197,7 +221,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private func modelDidChange() {
         let workspace = model.selectedWorkspace
         let tabs = model.openTabs.map { tab in
-            (id: tab.id, title: model.title(forTab: tab))
+            let focusedPane = tab.focusedPaneID.flatMap { paneID in
+                tab.panes.first(where: { $0.id == paneID })
+            }
+            return (
+                id: tab.id,
+                title: model.title(forTab: tab),
+                accent: focusedPane.flatMap { model.runnerAccent(forSession: $0.sessionID) },
+            )
         }
         contentView.titlebar.update(
             workspaceName: workspace?.name ?? L10n.tr("Workspace"),
@@ -292,13 +323,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             }
             let host = PaneHostView(
                 pane: pane,
+                screenID: tab.id,
                 title: model.title(forPane: pane),
                 isFocused: pane.id == tab.focusedPaneID,
                 showsHeader: showsHeader,
+                accent: model.runnerAccent(forSession: pane.sessionID),
                 controller: controller,
             )
             host.onFocus = { [weak self] in self?.activatePane(pane.id) }
             host.onClose = { [weak self] in self?.model.closePane(pane.id) }
+            host.onDropPane = { [weak self] sourcePaneID in
+                self?.model.swapPanes(inScreen: tab.id, first: sourcePaneID, second: pane.id)
+            }
             paneHostViews[pane.id] = host
         }
 
@@ -354,32 +390,63 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let focused = tab.focusedPaneID
         for (paneID, host) in paneHostViews {
             guard let pane = tab.panes.first(where: { $0.id == paneID }) else { continue }
-            host.update(title: model.title(forPane: pane), isFocused: paneID == focused)
+            host.update(
+                title: model.title(forPane: pane),
+                isFocused: paneID == focused,
+                accent: model.runnerAccent(forSession: pane.sessionID),
+            )
         }
     }
 
     private func updateSidebar() {
+        func sessionItem(for sessionID: String) -> SidebarSessionItem? {
+            guard let summary = model.session(sessionID) else { return nil }
+            return SidebarSessionItem(
+                id: sessionID,
+                title: model.title(forSession: sessionID),
+                isRunning: summary.isRunning,
+                runnerName: summary.sshTarget == nil
+                    ? L10n.tr("local")
+                    : model.runnerDisplayName(forSession: sessionID),
+                hasUnread: model.unreadSessionIDs.contains(sessionID),
+                accent: model.runnerAccent(forSession: sessionID),
+            )
+        }
+
         let workspaces = model.workspaces.map { workspace in
-            let sessions = workspace.sessionIDs.compactMap { id -> SidebarSessionItem? in
-                guard let summary = model.session(id) else { return nil }
-                return SidebarSessionItem(
-                    id: id,
-                    title: model.title(forSession: id),
-                    isRunning: summary.isRunning,
-                    runnerName: summary.sshTarget == nil ? L10n.tr("local") : model.runnerDisplayName(forSession: id),
-                    hasUnread: model.unreadSessionIDs.contains(id),
+            var screens = workspace.tabs.map { tab -> SidebarScreenItem in
+                let focusedSessionID = tab.focusedPaneID.flatMap { paneID in
+                    tab.panes.first(where: { $0.id == paneID })?.sessionID
+                }
+                return SidebarScreenItem(
+                    id: tab.id,
+                    title: model.title(forTab: tab),
+                    isExpanded: tab.isExpanded,
+                    accent: focusedSessionID.flatMap { model.runnerAccent(forSession: $0) },
+                    sessions: tab.referencedSessionIDs.compactMap(sessionItem(for:)),
                 )
+            }
+            let background = model.backgroundSessionIDs(in: workspace).compactMap(sessionItem(for:))
+            if !background.isEmpty {
+                screens.append(SidebarScreenItem(
+                    id: nil,
+                    title: L10n.tr("Background"),
+                    isExpanded: true,
+                    isBackground: true,
+                    sessions: background,
+                ))
             }
             return SidebarWorkspaceItem(
                 id: workspace.id,
                 name: workspace.name,
                 isExpanded: workspace.isExpanded,
-                sessions: sessions,
+                screens: screens,
             )
         }
         contentView.sidebar.configure(
             workspaces: workspaces,
             selectedWorkspaceID: model.selectedWorkspace?.id,
+            selectedScreenID: model.selectedTab?.id,
             activeSessionID: model.activeSessionID,
         )
     }
@@ -608,6 +675,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 self.renameActiveSession()
             case .newWorkspace:
                 self.promptForNewWorkspace()
+            case .deleteWorkspace:
+                self.deleteWorkspaceAction(nil)
             case .closeView:
                 self.model.closeActivePane()
             case .closeTab:
@@ -615,9 +684,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             case .toggleSidebar:
                 self.toggleSidebar()
             case .splitRight:
-                self.splitActivePane(axis: .horizontal)
+                self.splitActivePane(placement: .right)
             case .splitDown:
-                self.splitActivePane(axis: .vertical)
+                self.splitActivePane(placement: .below)
+            case .splitLeft:
+                self.splitActivePane(placement: .left)
+            case .splitUp:
+                self.splitActivePane(placement: .above)
             case .mirrorRight:
                 self.model.mirrorActivePane(axis: .horizontal)
             case .mirrorDown:
@@ -849,10 +922,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func splitActivePane(axis: AthenalSplitAxis) {
+    private func splitActivePane(placement: AthenalPanePlacement) {
         Task { @MainActor [weak self] in
             do {
-                try await self?.model.splitActivePane(axis: axis)
+                try await self?.model.splitActivePane(placement: placement)
             } catch {
                 self?.presentError(error.localizedDescription)
             }
@@ -885,6 +958,47 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             confirmTitle: L10n.tr("Rename"),
         ) { [weak self] name in
             self?.model.renameWorkspace(id, to: name)
+        }
+    }
+
+    private func promptForDeleteWorkspace(_ id: UUID) {
+        guard let window,
+              let workspace = model.workspaces.first(where: { $0.id == id })
+        else { return }
+        var referenced = Set(workspace.sessionIDs)
+        for tab in workspace.tabs {
+            referenced.formUnion(tab.referencedSessionIDs)
+        }
+        let liveSessionIDs = referenced.filter { model.session($0) != nil }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.tr("Delete Workspace?")
+        if liveSessionIDs.isEmpty {
+            alert.informativeText = L10n.fmt("Delete the empty workspace “%@”?", workspace.name)
+            alert.addButton(withTitle: L10n.tr("Delete Workspace"))
+        } else {
+            alert.informativeText = L10n.fmt(
+                "This ends all %d Sessions in “%@”, terminates running processes, and deletes the workspace. Saved final screens are also removed.",
+                liveSessionIDs.count,
+                workspace.name,
+            )
+            alert.addButton(withTitle: L10n.tr("End Sessions and Delete"))
+        }
+        alert.addButton(withTitle: L10n.tr("Cancel"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let remaining = Array(liveSessionIDs.filter { self.model.session($0) != nil })
+                do {
+                    try await self.model.endSessions(remaining)
+                    self.model.deleteWorkspace(id, fallbackName: L10n.tr("General"))
+                    self.scheduleFocus()
+                } catch {
+                    self.presentError(error.localizedDescription)
+                }
+            }
         }
     }
 

@@ -29,4 +29,22 @@ final class RunnerTests: XCTestCase {
         XCTAssertEqual(AthenalRunner.local().id, AthenalRunner.localID)
         XCTAssertNil(AthenalRunner.local().resolvedSSHTarget)
     }
+
+    func testNormalizationPreservesAccentForLocalAndRemoteRunners() {
+        let local = AthenalRunner(
+            id: AthenalRunner.localID,
+            name: "Local",
+            kind: .local,
+            accent: .blue,
+        )
+        let remote = AthenalRunner(
+            name: "Build",
+            kind: .remote,
+            sshTarget: "build@example.com",
+            accent: .pink,
+        )
+        let normalized = AthenalRunner.normalized([local, remote])
+        XCTAssertEqual(normalized.first?.accent, .blue)
+        XCTAssertEqual(normalized.last?.accent, .pink)
+    }
 }

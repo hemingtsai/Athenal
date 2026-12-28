@@ -7,18 +7,31 @@ struct SidebarSessionItem {
     let isRunning: Bool
     var runnerName: String = L10n.tr("local")
     var hasUnread: Bool = false
+    var accent: AthenalRunnerAccent?
+}
+
+struct SidebarScreenItem {
+    let id: UUID?
+    let title: String
+    let isExpanded: Bool
+    var isBackground: Bool = false
+    var accent: AthenalRunnerAccent?
+    var sessions: [SidebarSessionItem] = []
 }
 
 struct SidebarWorkspaceItem {
     let id: UUID
     let name: String
     let isExpanded: Bool
-    let sessions: [SidebarSessionItem]
+    let screens: [SidebarScreenItem]
 }
 
 @MainActor
 class SidebarBaseRowView: NSView {
     var onSelect: (() -> Void)?
+    var accentColor: NSColor? {
+        didSet { needsDisplay = true }
+    }
     var isSelected = false {
         didSet { needsDisplay = true }
     }
@@ -58,13 +71,18 @@ class SidebarBaseRowView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if isSelected {
-            AthenalColor.selected.setFill()
+            (accentColor?.withAlphaComponent(0.18) ?? AthenalColor.selected).setFill()
             bounds.fill()
-            AthenalColor.text.setFill()
-            NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
         } else if hovered {
             AthenalColor.surfaceMuted.setFill()
             bounds.fill()
+        }
+        if let accentColor {
+            accentColor.setFill()
+            NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
+        } else if isSelected {
+            AthenalColor.text.setFill()
+            NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
         }
     }
 
@@ -80,6 +98,7 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
     var onToggle: (() -> Void)?
     var onRename: (() -> Void)?
     var onNewSession: (() -> Void)?
+    var onDelete: (() -> Void)?
 
     private let disclosureButton: NSButton
     private let nameLabel: PassthroughLabel
@@ -118,7 +137,7 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
         addSubview(countLabel)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(L10n.fmt("Workspace %@, %d sessions", name, count))
+        setAccessibilityLabel(L10n.fmt("Workspace %@, %d screens", name, count))
     }
 
     @available(*, unavailable)
@@ -173,6 +192,14 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
         )
         rename.target = self
         menu.addItem(rename)
+        menu.addItem(.separator())
+        let delete = NSMenuItem(
+            title: L10n.tr("Delete Workspace…"),
+            action: #selector(deletePressed),
+            keyEquivalent: "",
+        )
+        delete.target = self
+        menu.addItem(delete)
         return menu
     }
 
@@ -182,6 +209,110 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
 
     @objc private func newSessionPressed() {
         onNewSession?()
+    }
+
+    @objc private func deletePressed() {
+        onDelete?()
+    }
+}
+
+@MainActor
+final class SidebarScreenRowView: SidebarBaseRowView {
+    let screenID: UUID?
+    var onToggle: (() -> Void)?
+
+    private let isBackground: Bool
+    private let disclosureButton: NSButton
+    private let titleLabel: PassthroughLabel
+    private let countLabel: PassthroughLabel
+
+    init(
+        screenID: UUID?,
+        title: String,
+        sessionCount: Int,
+        isExpanded: Bool,
+        isSelected: Bool,
+        accent: AthenalRunnerAccent?,
+        isBackground: Bool = false,
+    ) {
+        self.screenID = screenID
+        self.isBackground = isBackground
+        let symbol = NSImage(
+            systemSymbolName: isExpanded ? "chevron.down" : "chevron.right",
+            accessibilityDescription: isExpanded
+                ? L10n.tr("Collapse screen")
+                : L10n.tr("Expand screen"),
+        )
+        disclosureButton = NSButton(image: symbol ?? NSImage(), target: nil, action: nil)
+        titleLabel = PassthroughLabel(
+            text: title,
+            font: AthenalFont.serif(size: 12, weight: .medium),
+            color: isSelected ? AthenalColor.text : AthenalColor.textSecondary,
+        )
+        countLabel = PassthroughLabel(
+            text: "\(sessionCount)",
+            font: AthenalFont.mono(size: 9),
+            color: AthenalColor.muted,
+            alignment: .right,
+        )
+        super.init(frame: .zero)
+        self.isSelected = isSelected
+        self.accentColor = AthenalAccentPalette.color(for: accent)
+        disclosureButton.isBordered = false
+        disclosureButton.focusRingType = .none
+        disclosureButton.contentTintColor = AthenalColor.muted
+        disclosureButton.imagePosition = .imageOnly
+        disclosureButton.target = self
+        disclosureButton.action = #selector(togglePressed)
+        disclosureButton.isHidden = isBackground || screenID == nil
+        addSubview(disclosureButton)
+        addSubview(titleLabel)
+        addSubview(countLabel)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(
+            isBackground
+                ? L10n.fmt("Background, %d sessions", sessionCount)
+                : L10n.fmt("Screen %@, %d sessions", title, sessionCount),
+        )
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func togglePressed() {
+        onToggle?()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if isBackground {
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func layout() {
+        super.layout()
+        let rowHeight = bounds.height
+        disclosureButton.frame = NSRect(x: 20, y: (rowHeight - 16) / 2, width: 16, height: 16)
+        countLabel.sizeToFit()
+        let countWidth = min(countLabel.frame.width, 24)
+        countLabel.frame = NSRect(
+            x: bounds.width - countWidth - 8,
+            y: (rowHeight - countLabel.frame.height) / 2,
+            width: countWidth,
+            height: countLabel.frame.height,
+        )
+        titleLabel.sizeToFit()
+        let titleX: CGFloat = isBackground ? 20 : 40
+        titleLabel.frame = NSRect(
+            x: titleX,
+            y: (rowHeight - titleLabel.frame.height) / 2,
+            width: max(0, countLabel.frame.minX - titleX - 6),
+            height: titleLabel.frame.height,
+        )
     }
 }
 
@@ -200,6 +331,7 @@ final class SidebarSessionRowView: SidebarBaseRowView {
         isRunning: Bool,
         runnerName: String = L10n.tr("local"),
         hasUnread: Bool = false,
+        accent: AthenalRunnerAccent? = nil,
         isSelected: Bool,
     ) {
         self.sessionID = sessionID
@@ -218,6 +350,8 @@ final class SidebarSessionRowView: SidebarBaseRowView {
         )
         super.init(frame: .zero)
         self.isSelected = isSelected
+        accentColor = AthenalAccentPalette.color(for: accent)
+        runnerLabel.textColor = accentColor ?? AthenalColor.muted
         addSubview(titleLabel)
         addSubview(runnerLabel)
         setAccessibilityElement(true)
@@ -265,7 +399,7 @@ final class SidebarSessionRowView: SidebarBaseRowView {
             height: runnerLabel.frame.height,
         )
         titleLabel.sizeToFit()
-        let titleX: CGFloat = 42
+        let titleX: CGFloat = 56
         titleLabel.frame = NSRect(
             x: titleX,
             y: (rowHeight - titleLabel.frame.height) / 2,
@@ -277,11 +411,11 @@ final class SidebarSessionRowView: SidebarBaseRowView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         if hasUnread {
-            let unreadDot = NSRect(x: 21, y: (bounds.height - 5) / 2, width: 5, height: 5)
+            let unreadDot = NSRect(x: 33, y: (bounds.height - 5) / 2, width: 5, height: 5)
             AthenalColor.text.setFill()
             NSBezierPath(ovalIn: unreadDot).fill()
         }
-        let dot = NSRect(x: 32, y: (bounds.height - 6) / 2, width: 6, height: 6)
+        let dot = NSRect(x: 44, y: (bounds.height - 6) / 2, width: 6, height: 6)
         (isRunning ? AthenalColor.ok : AthenalColor.muted).setFill()
         NSBezierPath(ovalIn: dot).fill()
     }
@@ -291,9 +425,12 @@ final class SidebarSessionRowView: SidebarBaseRowView {
 final class SidebarView: NSView {
     var onSelectWorkspace: ((UUID) -> Void)?
     var onToggleWorkspace: ((UUID) -> Void)?
-    var onSelectSession: ((String) -> Void)?
+    var onSelectScreen: ((UUID) -> Void)?
+    var onToggleScreen: ((UUID) -> Void)?
+    var onSelectSession: ((String, UUID?) -> Void)?
     var onNewWorkspace: (() -> Void)?
     var onRenameWorkspace: ((UUID) -> Void)?
+    var onDeleteWorkspace: ((UUID) -> Void)?
     var onNewSession: ((UUID) -> Void)?
     var onRenameSession: ((String) -> Void)?
 
@@ -319,6 +456,7 @@ final class SidebarView: NSView {
     private var rows: [NSView] = []
     private var items: [SidebarWorkspaceItem] = []
     private var selectedWorkspaceID: UUID?
+    private var selectedScreenID: UUID?
     private var activeSessionID: String?
 
     override var isFlipped: Bool { true }
@@ -352,10 +490,12 @@ final class SidebarView: NSView {
     func configure(
         workspaces: [SidebarWorkspaceItem],
         selectedWorkspaceID: UUID?,
+        selectedScreenID: UUID?,
         activeSessionID: String?,
     ) {
         items = workspaces
         self.selectedWorkspaceID = selectedWorkspaceID
+        self.selectedScreenID = selectedScreenID
         self.activeSessionID = activeSessionID
         rebuildRows()
         needsLayout = true
@@ -373,7 +513,7 @@ final class SidebarView: NSView {
             let workspaceRow = SidebarWorkspaceRowView(
                 workspaceID: workspace.id,
                 name: workspace.name,
-                count: workspace.sessions.count,
+                count: workspace.screens.filter { !$0.isBackground }.count,
                 isExpanded: workspace.isExpanded,
                 isSelected: workspaceSelected,
             )
@@ -381,32 +521,63 @@ final class SidebarView: NSView {
             workspaceRow.onToggle = { [weak self] in self?.onToggleWorkspace?(workspace.id) }
             workspaceRow.onRename = { [weak self] in self?.onRenameWorkspace?(workspace.id) }
             workspaceRow.onNewSession = { [weak self] in self?.onNewSession?(workspace.id) }
+            workspaceRow.onDelete = { [weak self] in self?.onDeleteWorkspace?(workspace.id) }
             documentView.addSubview(workspaceRow)
             rows.append(workspaceRow)
 
             guard workspace.isExpanded else { continue }
-            for session in workspace.sessions {
-                let sessionRow = SidebarSessionRowView(
-                    sessionID: session.id,
-                    title: session.title,
-                    isRunning: session.isRunning,
-                    runnerName: session.runnerName,
-                    hasUnread: session.hasUnread,
-                    isSelected: workspaceSelected && activeSessionID == session.id,
+            for screen in workspace.screens {
+                let screenSelected = workspaceSelected
+                    && screen.id != nil
+                    && screen.id == selectedScreenID
+                let screenRow = SidebarScreenRowView(
+                    screenID: screen.id,
+                    title: screen.title,
+                    sessionCount: screen.sessions.count,
+                    isExpanded: screen.isExpanded,
+                    isSelected: screenSelected,
+                    accent: screen.accent,
+                    isBackground: screen.isBackground,
                 )
-                sessionRow.onSelect = { [weak self] in self?.onSelectSession?(session.id) }
-                sessionRow.onRename = { [weak self] in self?.onRenameSession?(session.id) }
-                documentView.addSubview(sessionRow)
-                rows.append(sessionRow)
+                if let screenID = screen.id {
+                    screenRow.onSelect = { [weak self] in self?.onSelectScreen?(screenID) }
+                    screenRow.onToggle = { [weak self] in self?.onToggleScreen?(screenID) }
+                }
+                documentView.addSubview(screenRow)
+                rows.append(screenRow)
+
+                guard screen.isExpanded else { continue }
+                for session in screen.sessions {
+                    let sessionRow = SidebarSessionRowView(
+                        sessionID: session.id,
+                        title: session.title,
+                        isRunning: session.isRunning,
+                        runnerName: session.runnerName,
+                        hasUnread: session.hasUnread,
+                        accent: session.accent,
+                        isSelected: screenSelected && activeSessionID == session.id,
+                    )
+                    sessionRow.onSelect = { [weak self] in
+                        self?.onSelectSession?(session.id, screen.id)
+                    }
+                    sessionRow.onRename = { [weak self] in self?.onRenameSession?(session.id) }
+                    documentView.addSubview(sessionRow)
+                    rows.append(sessionRow)
+                }
             }
         }
 
         var y: CGFloat = 0
         let width = max(1, bounds.width)
         for row in rows {
-            let height = row is SidebarWorkspaceRowView
-                ? AthenalMetrics.workspaceRowHeight
-                : AthenalMetrics.sessionRowHeight
+            let height: CGFloat
+            if row is SidebarWorkspaceRowView {
+                height = AthenalMetrics.workspaceRowHeight
+            } else if row is SidebarScreenRowView {
+                height = AthenalMetrics.screenRowHeight
+            } else {
+                height = AthenalMetrics.sessionRowHeight
+            }
             row.frame = NSRect(x: 0, y: y, width: width, height: height)
             y += height
         }

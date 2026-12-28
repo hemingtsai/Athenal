@@ -66,7 +66,7 @@ final class WorkspaceStoreTests: XCTestCase {
 
         let loaded = try XCTUnwrap(try store.load())
         let workspace = try XCTUnwrap(loaded.workspaces.first)
-        XCTAssertEqual(loaded.version, 7)
+        XCTAssertEqual(loaded.version, 8)
         XCTAssertTrue(loaded.profiles.isEmpty)
         XCTAssertTrue(loaded.settings.notificationsEnabled)
         XCTAssertEqual(loaded.settings.sessionSnapshotRetentionDays, 7)
@@ -75,6 +75,7 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertTrue(loaded.sessionTitles.isEmpty)
         XCTAssertEqual(workspace.tabs.count, 1)
         XCTAssertEqual(workspace.tabs.first?.panes.first?.sessionID, "s2")
+        XCTAssertTrue(workspace.tabs.first?.isExpanded ?? false)
         XCTAssertEqual(workspace.selectedTabID, workspace.tabs.first?.id)
     }
 
@@ -123,7 +124,7 @@ final class WorkspaceStoreTests: XCTestCase {
         try store.save(state)
         let loaded = try XCTUnwrap(try store.load())
         XCTAssertEqual(loaded.remoteSessions["session-id"], record)
-        XCTAssertEqual(loaded.version, 7)
+        XCTAssertEqual(loaded.version, 8)
     }
 
     func testSessionTitleOverridesRoundTrip() throws {
@@ -139,7 +140,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let loaded = try XCTUnwrap(try store.load())
         XCTAssertEqual(loaded.sessionTitles["session-1"], "Build logs")
         XCTAssertEqual(loaded.sessionTitles["session-2"], "生产环境")
-        XCTAssertEqual(loaded.version, 7)
+        XCTAssertEqual(loaded.version, 8)
     }
 
     func testReferencedSessionIDsDeduplicateMirroredPanes() {
@@ -158,5 +159,130 @@ final class WorkspaceStoreTests: XCTestCase {
         )
 
         XCTAssertEqual(tab.referencedSessionIDs, ["session-1", "session-2"])
+    }
+
+    func testScreenExpansionAndRunnerAccentRoundTrip() throws {
+        let (store, directory) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let collapsed = AthenalTab(sessionID: "session-1", isExpanded: false)
+        let runner = AthenalRunner(
+            name: "Build",
+            kind: .remote,
+            sshTarget: "build@example.com",
+            accent: .teal,
+        )
+        let state = AthenalUIState(
+            workspaces: [AthenalWorkspace(name: "Work", tabs: [collapsed])],
+            runners: [AthenalRunner.local(), runner],
+        )
+        try store.save(state)
+
+        let loaded = try XCTUnwrap(try store.load())
+        XCTAssertFalse(try XCTUnwrap(loaded.workspaces.first?.tabs.first).isExpanded)
+        XCTAssertEqual(loaded.runners.last?.accent, .teal)
+        XCTAssertNil(loaded.runners.first?.accent)
+        XCTAssertEqual(loaded.version, 8)
+    }
+
+    func testLeftAndAboveSplitsInsertOnTheCorrectSide() {
+        var horizontalTab = AthenalTab(sessionID: "original")
+        let originalPane = horizontalTab.panes[0]
+        let leftPane = AthenalPane(sessionID: "left")
+        XCTAssertTrue(horizontalTab.split(
+            paneID: originalPane.id,
+            placement: .left,
+            with: leftPane,
+        ))
+        XCTAssertEqual(horizontalTab.layout.paneIDs, [leftPane.id, originalPane.id])
+        if case let .split(_, axis, _, first, second) = horizontalTab.layout {
+            XCTAssertEqual(axis, .horizontal)
+            XCTAssertEqual(first.paneIDs, [leftPane.id])
+            XCTAssertEqual(second.paneIDs, [originalPane.id])
+        } else {
+            XCTFail("Expected a horizontal split")
+        }
+        XCTAssertEqual(horizontalTab.selectedPaneID, leftPane.id)
+
+        var verticalTab = AthenalTab(sessionID: "original")
+        let lowerPane = verticalTab.panes[0]
+        let upperPane = AthenalPane(sessionID: "upper")
+        XCTAssertTrue(verticalTab.split(
+            paneID: lowerPane.id,
+            placement: .above,
+            with: upperPane,
+        ))
+        XCTAssertEqual(verticalTab.layout.paneIDs, [upperPane.id, lowerPane.id])
+        if case let .split(_, axis, _, first, second) = verticalTab.layout {
+            XCTAssertEqual(axis, .vertical)
+            XCTAssertEqual(first.paneIDs, [upperPane.id])
+            XCTAssertEqual(second.paneIDs, [lowerPane.id])
+        } else {
+            XCTFail("Expected a vertical split")
+        }
+        XCTAssertEqual(verticalTab.selectedPaneID, upperPane.id)
+    }
+
+    func testSwappingPanesPreservesSplitTreeAndRatios() {
+        let a = AthenalPane(sessionID: "a")
+        let b = AthenalPane(sessionID: "b")
+        let c = AthenalPane(sessionID: "c")
+        let rootSplitID = UUID()
+        let nestedSplitID = UUID()
+        let nested = AthenalLayoutNode.split(
+            id: nestedSplitID,
+            axis: .vertical,
+            ratio: 0.7,
+            first: .pane(b.id),
+            second: .pane(c.id),
+        )
+        let layout = AthenalLayoutNode.split(
+            id: rootSplitID,
+            axis: .horizontal,
+            ratio: 0.3,
+            first: .pane(a.id),
+            second: nested,
+        )
+        var tab = AthenalTab(panes: [a, b, c], layout: layout, selectedPaneID: b.id)
+
+        XCTAssertTrue(tab.swapPanes(a.id, c.id))
+        XCTAssertEqual(tab.layout.paneIDs, [c.id, b.id, a.id])
+        XCTAssertEqual(tab.selectedPaneID, a.id)
+        guard case let .split(rootID, rootAxis, rootRatio, rootFirst, rootSecond) = tab.layout,
+              case let .split(nestedID, nestedAxis, nestedRatio, nestedFirst, nestedSecond) = rootSecond
+        else {
+            XCTFail("Swapping must not flatten the split tree")
+            return
+        }
+        XCTAssertEqual(rootID, rootSplitID)
+        XCTAssertEqual(rootAxis, .horizontal)
+        XCTAssertEqual(rootRatio, 0.3)
+        XCTAssertEqual(rootFirst, .pane(c.id))
+        XCTAssertEqual(nestedID, nestedSplitID)
+        XCTAssertEqual(nestedAxis, .vertical)
+        XCTAssertEqual(nestedRatio, 0.7)
+        XCTAssertEqual(nestedFirst, .pane(b.id))
+        XCTAssertEqual(nestedSecond, .pane(a.id))
+    }
+
+    func testDeletingWorkspaceSelectsNeighborOrCreatesDefault() {
+        let first = AthenalWorkspace(name: "One", sortOrder: 0)
+        let second = AthenalWorkspace(name: "Two", sortOrder: 1)
+        let third = AthenalWorkspace(name: "Three", sortOrder: 2)
+        var state = AthenalUIState(
+            workspaces: [first, second, third],
+            selectedWorkspaceID: second.id,
+        )
+
+        XCTAssertTrue(state.deletingWorkspace(second.id, fallbackName: "General"))
+        XCTAssertEqual(state.workspaces.map(\.name), ["One", "Three"])
+        XCTAssertEqual(state.workspaces.map(\.sortOrder), [0, 1])
+        XCTAssertEqual(state.selectedWorkspaceID, third.id)
+
+        XCTAssertTrue(state.deletingWorkspace(first.id, fallbackName: "General"))
+        XCTAssertTrue(state.deletingWorkspace(third.id, fallbackName: "General"))
+        XCTAssertEqual(state.workspaces.map(\.name), ["General"])
+        XCTAssertEqual(state.selectedWorkspaceID, state.workspaces.first?.id)
+        XCTAssertEqual(state.workspaces.first?.tabs.count, 0)
     }
 }

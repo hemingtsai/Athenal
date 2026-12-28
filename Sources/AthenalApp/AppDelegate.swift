@@ -50,6 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController?.newWorkspaceAction(sender)
     }
 
+    @objc func deleteWorkspaceFromMenu(_ sender: Any?) {
+        windowController?.deleteWorkspaceAction(sender)
+    }
+
     @objc func closeViewFromMenu(_ sender: Any?) {
         windowController?.closeViewAction(sender)
     }
@@ -80,6 +84,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func splitDownFromMenu(_ sender: Any?) {
         windowController?.splitDownAction(sender)
+    }
+
+    @objc func splitLeftFromMenu(_ sender: Any?) {
+        windowController?.splitLeftAction(sender)
+    }
+
+    @objc func splitUpFromMenu(_ sender: Any?) {
+        windowController?.splitUpAction(sender)
     }
 
     @objc func mirrorRightFromMenu(_ sender: Any?) {

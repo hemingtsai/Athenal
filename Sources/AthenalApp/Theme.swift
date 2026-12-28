@@ -1,4 +1,5 @@
 import AppKit
+import AthenalCore
 import CoreText
 import GhosttyTerminal
 
@@ -15,11 +16,39 @@ enum AthenalColor {
     static let warning = dynamic(light: "#8A5A00", dark: "#D19A3D")
     static let danger = dynamic(light: "#B42318", dark: "#E0655A")
 
-    private static func dynamic(light: String, dark: String) -> NSColor {
+    static func dynamic(light: String, dark: String) -> NSColor {
         NSColor(name: nil) { appearance in
             let best = appearance.bestMatch(from: [.darkAqua, .aqua])
             return NSColor(hex: best == .darkAqua ? dark : light)
         }
+    }
+}
+
+enum AthenalAccentPalette {
+    static func color(for accent: AthenalRunnerAccent?) -> NSColor? {
+        guard let accent else { return nil }
+        switch accent {
+        case .red:
+            return AthenalColor.dynamic(light: "#B42318", dark: "#FF6B6B")
+        case .orange:
+            return AthenalColor.dynamic(light: "#A84300", dark: "#FF9F43")
+        case .amber:
+            return AthenalColor.dynamic(light: "#866000", dark: "#F5C451")
+        case .green:
+            return AthenalColor.dynamic(light: "#1F6B3A", dark: "#57C785")
+        case .teal:
+            return AthenalColor.dynamic(light: "#0E6F6F", dark: "#4DD6D1")
+        case .blue:
+            return AthenalColor.dynamic(light: "#2258B8", dark: "#6AA9FF")
+        case .purple:
+            return AthenalColor.dynamic(light: "#6F35A8", dark: "#C08BFF")
+        case .pink:
+            return AthenalColor.dynamic(light: "#A32368", dark: "#FF7AB8")
+        }
+    }
+
+    static func tint(for accent: AthenalRunnerAccent?, strength: CGFloat = 0.16) -> NSColor? {
+        color(for: accent)?.withAlphaComponent(strength)
     }
 }
 
@@ -155,5 +184,6 @@ enum AthenalMetrics {
     static let sidebarHeaderHeight: CGFloat = 34
     static let sidebarFooterHeight: CGFloat = 28
     static let workspaceRowHeight: CGFloat = 30
+    static let screenRowHeight: CGFloat = 26
     static let sessionRowHeight: CGFloat = 26
 }

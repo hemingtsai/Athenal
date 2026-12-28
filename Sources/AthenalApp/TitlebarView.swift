@@ -1,15 +1,19 @@
 import AppKit
+import AthenalCore
 
 @MainActor
 final class TitlebarTabView: NSView {
     let tabID: UUID
     var title: String {
         didSet {
-            setAccessibilityLabel(L10n.fmt("Tab: %@", title))
+            setAccessibilityLabel(L10n.fmt("Screen: %@", title))
             needsDisplay = true
         }
     }
     var isActive: Bool {
+        didSet { needsDisplay = true }
+    }
+    var accent: AthenalRunnerAccent? {
         didSet { needsDisplay = true }
     }
     var onSelect: (() -> Void)?
@@ -21,14 +25,15 @@ final class TitlebarTabView: NSView {
 
     override var isFlipped: Bool { true }
 
-    init(tabID: UUID, title: String, isActive: Bool) {
+    init(tabID: UUID, title: String, isActive: Bool, accent: AthenalRunnerAccent? = nil) {
         self.tabID = tabID
         self.title = title
         self.isActive = isActive
+        self.accent = accent
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(L10n.fmt("Tab: %@", title))
+        setAccessibilityLabel(L10n.fmt("Screen: %@", title))
     }
 
     @available(*, unavailable)
@@ -70,9 +75,14 @@ final class TitlebarTabView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        let accentColor = AthenalAccentPalette.color(for: accent)
         if isActive {
-            AthenalColor.selected.setFill()
+            (accentColor?.withAlphaComponent(0.18) ?? AthenalColor.selected).setFill()
             bounds.fill()
+            if let accentColor {
+                accentColor.setFill()
+                NSRect(x: 0, y: 0, width: bounds.width, height: 2).fill()
+            }
         } else if hovered {
             AthenalColor.surfaceMuted.setFill()
             bounds.fill()
@@ -188,7 +198,7 @@ final class TitlebarView: NSView {
         color: AthenalColor.textSecondary,
     )
     private var tabViews: [TitlebarTabView] = []
-    private var currentTabs: [(id: UUID, title: String)] = []
+    private var currentTabs: [(id: UUID, title: String, accent: AthenalRunnerAccent?)] = []
     private var activeTabID: UUID?
 
     override var isFlipped: Bool { true }
@@ -219,7 +229,11 @@ final class TitlebarView: NSView {
         onNewSession?()
     }
 
-    func update(workspaceName: String, tabs: [(id: UUID, title: String)], activeTabID: UUID?) {
+    func update(
+        workspaceName: String,
+        tabs: [(id: UUID, title: String, accent: AthenalRunnerAccent?)],
+        activeTabID: UUID?,
+    ) {
         workspaceLabel.stringValue = workspaceName
         self.currentTabs = tabs
         self.activeTabID = activeTabID
@@ -237,6 +251,7 @@ final class TitlebarView: NSView {
                 tabID: tab.id,
                 title: tab.title,
                 isActive: tab.id == activeTabID,
+                accent: tab.accent,
             )
             view.onSelect = { [weak self] in self?.onSelectTab?(tab.id) }
             view.onClose = { [weak self] in self?.onCloseTab?(tab.id) }

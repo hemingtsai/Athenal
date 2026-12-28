@@ -81,6 +81,13 @@ enum MainMenu {
             to: fileMenu,
         )
         addCommand(
+            .deleteWorkspace,
+            action: #selector(AppDelegate.deleteWorkspaceFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: fileMenu,
+        )
+        addCommand(
             .renameSession,
             action: #selector(AppDelegate.renameSessionFromMenu(_:)),
             target: target,
@@ -167,8 +174,22 @@ enum MainMenu {
         )
         viewMenu.addItem(.separator())
         addCommand(
+            .splitLeft,
+            action: #selector(AppDelegate.splitLeftFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: viewMenu,
+        )
+        addCommand(
             .splitRight,
             action: #selector(AppDelegate.splitRightFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: viewMenu,
+        )
+        addCommand(
+            .splitUp,
+            action: #selector(AppDelegate.splitUpFromMenu(_:)),
             target: target,
             settings: settings,
             to: viewMenu,
