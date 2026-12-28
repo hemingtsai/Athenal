@@ -2,11 +2,13 @@ import AppKit
 import AthenalCore
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var windowController: MainWindowController?
     private var hostClient: HostClient?
     private var daemonClient: DaemonClient?
+    private var appModel: AppModel?
     private var daemonActionTask: Task<Void, Never>?
+    private var isFlushingForTermination = false
 
     func applicationDidFinishLaunching(_: Notification) {
         AthenalFont.registerBundledFonts()
@@ -136,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.hostClient = client
 
                 let model = try await AppModel.load(host: client, daemon: daemon)
+                self?.appModel = model
                 let controller = MainWindowController(model: model)
                 self?.windowController = controller
                 controller.showWindow(nil)
@@ -150,15 +153,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         daemonActionTask?.cancel()
         daemonActionTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                guard let self, let daemon = self.daemonClient else { break }
+                guard let self else { break }
+                if self.daemonClient == nil {
+                    do {
+                        let replacement = try await DaemonLauncher.ensureRunning()
+                        if Task.isCancelled {
+                            replacement.close()
+                            return
+                        }
+                        self.daemonClient = replacement
+                        self.appModel?.replaceDaemon(replacement)
+                    } catch {
+                        try? await Task.sleep(for: .seconds(1))
+                        continue
+                    }
+                }
+                guard let daemon = self.daemonClient else { continue }
                 do {
                     if let action = try await daemon.takeUIAction() {
                         self.handleDaemonUIAction(action)
                     }
+                    try? await Task.sleep(for: .milliseconds(300))
                 } catch {
-                    break
+                    daemon.close()
+                    if self.daemonClient === daemon {
+                        self.daemonClient = nil
+                    }
+                    try? await Task.sleep(for: .milliseconds(200))
                 }
-                try? await Task.sleep(for: .milliseconds(300))
             }
         }
     }
@@ -191,6 +213,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
         true
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem.target === self else { return true }
+        if menuItem.action == #selector(showSettingsFromMenu(_:)) {
+            return true
+        }
+        // Custom commands act on the main Window's active Screen. Do not let a
+        // Settings window's Cmd-W (or similar) close a terminal view behind it.
+        return windowController?.window?.isKeyWindow == true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let appModel, appModel.hasPendingSave else { return .terminateNow }
+        guard !isFlushingForTermination else { return .terminateCancel }
+        isFlushingForTermination = true
+        let model = appModel
+        Task { @MainActor [weak self] in
+            let saved = await model.flushForTermination()
+            self?.isFlushingForTermination = false
+            NSApp.reply(toApplicationShouldTerminate: saved)
+        }
+        return .terminateLater
     }
 
     func applicationSupportsSecureRestorableState(_: NSApplication) -> Bool {

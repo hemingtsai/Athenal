@@ -394,7 +394,10 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 _ = kill(pid, SIGTERM)
             }
         }
-        if waitForExit(pids: pids, timeout: 1.5) {
+        // Leave enough time for the GUI to finish its final state write before
+        // force-terminating it. The GUI replies within its own five-second
+        // flush window.
+        if waitForExit(pids: pids, timeout: 6.0) {
             return
         }
         for pid in pids where isRunning(pid) {
@@ -406,9 +409,9 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         for pid in pids where isRunning(pid) {
-            let result = kill(pid, SIGKILL)
+            _ = kill(pid, SIGKILL)
         }
-        let exited = waitForExit(pids: pids, timeout: 1.0)
+        _ = waitForExit(pids: pids, timeout: 1.0)
     }
 
     // LaunchServices can briefly fail to list a newly launched GUI from the

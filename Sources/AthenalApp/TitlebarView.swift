@@ -234,11 +234,28 @@ final class TitlebarView: NSView {
         tabs: [(id: UUID, title: String, accent: AthenalRunnerAccent?)],
         activeTabID: UUID?,
     ) {
-        workspaceLabel.stringValue = workspaceName
-        self.currentTabs = tabs
-        self.activeTabID = activeTabID
-        rebuildTabs()
-        needsLayout = true
+        if workspaceLabel.stringValue != workspaceName {
+            workspaceLabel.stringValue = workspaceName
+            needsLayout = true
+        }
+        let idsChanged = currentTabs.count != tabs.count
+            || zip(currentTabs, tabs).contains { current, updated in
+                current.id != updated.id
+            }
+        if idsChanged {
+            currentTabs = tabs
+            self.activeTabID = activeTabID
+            rebuildTabs()
+        } else {
+            for (view, tab) in zip(tabViews, tabs) {
+                view.title = tab.title
+                view.accent = tab.accent
+                view.isActive = tab.id == activeTabID
+            }
+            currentTabs = tabs
+            self.activeTabID = activeTabID
+            needsLayout = true
+        }
     }
 
     private func rebuildTabs() {

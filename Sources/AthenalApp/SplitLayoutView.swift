@@ -69,6 +69,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         NSRect(x: bounds.width - 24, y: (bounds.height - 16) / 2, width: 16, height: 16)
     }
 
+    func containsCloseButton(windowPoint: NSPoint) -> Bool {
+        guard isFocused || hovered else { return false }
+        let point = convert(windowPoint, from: nil)
+        return closeButtonRect.insetBy(dx: -4, dy: -4).contains(point)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingArea {
@@ -303,6 +309,10 @@ final class PaneHostView: NSView {
 
     func update(title: String, isFocused: Bool, accent: AthenalRunnerAccent?) {
         header?.update(title: title, isFocused: isFocused, accent: accent)
+    }
+
+    func containsCloseButton(windowPoint: NSPoint) -> Bool {
+        header?.containsCloseButton(windowPoint: windowPoint) ?? false
     }
 
     private func draggedPaneID(from sender: NSDraggingInfo) -> UUID? {

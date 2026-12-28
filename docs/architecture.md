@@ -59,12 +59,21 @@ Session Host (one process per logged-in user)
   local running sessions; remote tmux survives.
 - The GUI owns presentation only. Durable changes go through the Daemon.
 - There is no root service and no session survival across user logout.
+- Runtime sockets and locks live in the user's private macOS temporary
+  directory. The first launch of this layout atomically moves an existing,
+  owned `/tmp/athenal-<uid>` directory into place so a running Host stays
+  reachable. The directory must be a non-symlink owned by the current user and
+  is forced to mode 0700. Both sides of every connection validate the peer UID,
+  and a new listener refuses to replace an already accepting socket.
 
 ## Terminal data path
 
 - The Host owns PTY/SSH connectors, a bounded 32 MiB raw replay journal per
   Session, and process metadata. It does not render terminal content; each GUI
   view emulates through libghostty's in-memory terminal backend.
+- Journal trimming keeps whole escape sequences and UTF-8 scalars, prepends a
+  terminal reset, and reports truncation through the Session summary so the
+  status bar can show that older history was trimmed.
 - For running local Sessions the Host samples the foreground process group of
   the PTY, publishes the executable name as the automatic Session title, and
   keeps snapshots in step. Remote Sessions keep their Runner/SSH label. The GUI
@@ -84,7 +93,17 @@ Session Host (one process per logged-in user)
 - Resizes from an interactive view reach the Host and are applied to the
   Session's PTY. Each distinct Session in a split owns its own dimensions.
 - On process exit the Host marks the Session exited and, for local Sessions,
-  writes a final snapshot. Views receive the exit and become read-only.
+  writes a final snapshot. The PTY reader is the sole owner of the master file
+  descriptor and clears it after reaping the child. End and Host shutdown only
+  signal processes that have not been reaped, so a recycled PID cannot receive
+  a stale signal. Views receive the exit and become read-only.
+- Remote working-directory queries run off the Host connection thread under a
+  five-second hard timeout. The SSH query also enables server-alive probing so
+  an established but unresponsive connection cannot hold up input, resize, or
+  list requests.
+- Each Host connection has a bounded pending-send budget. A client that falls
+  far behind is disconnected instead of allowing PTY output to grow Host memory
+  without limit; the 32 MiB per-Session replay bound is unchanged.
 - Shell integration follows Ghostty's OSC 133 / OSC 7 protocols. Local zsh and
   bash 4+ sessions receive the Ghostty integration automatically. macOS's
   `/bin/bash` 3.2 ignores the `ENV` injection contract; it can source the
@@ -98,6 +117,10 @@ Session Host (one process per logged-in user)
 - Local snapshots are written when a Session exits naturally, and for running
   local Sessions when Athenal quits. Between exits, active terminal output
   remains in memory.
+- The Host reads the saved snapshot policy before its first prune. If the state
+  document is temporarily unreadable, it preserves history under the widest
+  policy until the Daemon supplies the authoritative settings; changing the
+  policy in Settings applies it immediately.
 - Each snapshot stores metadata plus the last 4 MiB of the Session journal. The
   default policy is a 7-day lifetime and a 256 MiB total payload budget. Payload
   is truncated from the front when over the per-session limit, and the oldest
@@ -107,6 +130,10 @@ Session Host (one process per logged-in user)
   metadata, and final screens return after a Host restart or full quit.
 - There are no per-session output logs; snapshot retention is the only
   terminal-content persistence.
+- Snapshot metadata include the payload length and SHA-256 digest. Incomplete,
+  corrupt, or mismatched pairs are moved to a recovery directory instead of
+  being deleted. Metadata from an unknown future format version is retained in
+  place and ignored by the current loader.
 - The workspace document carries user-chosen Session display titles separately
   from the Host's runtime title. The override survives GUI and Daemon restarts,
   is removed when the Session is removed, and falls back to the runtime title
@@ -115,6 +142,11 @@ Session Host (one process per logged-in user)
   adds Runner accent colors and per-Screen expansion state; older documents
   decode missing accents as neutral and Screens as expanded. Migrations fill
   newer defaults.
+- The Daemon keeps a last-known-good backup of the workspace document. A
+  corrupt main file is quarantined and the backup is restored automatically;
+  documents from a newer Athenal version are rejected without being rewritten.
+  Save failures keep the latest state pending, retry with backoff, and the GUI
+  flushes pending state before allowing termination.
 
 ## Implementation status
 
@@ -177,6 +209,9 @@ The current development tree implements:
   Host restart or full quit;
 - bundled Noto Serif SC and IBM Plex Mono typefaces, a custom Athenal app icon,
   and a light/dark terminal palette that follows the system appearance;
+- third-party license texts for Ghostty, libghostty-spm, DisplayLink, and the
+  bundled fonts. The app bundle carries them under
+  `Contents/Resources/Licenses/`, and CI verifies the required files.
 - local and remote Runners managed in Settings, with a Runner chooser for new
   Sessions. Remote Sessions use `/usr/bin/ssh -tt` and one dedicated tmux
   session per pane on the `athenal` tmux socket, with the tmux status line
@@ -199,9 +234,9 @@ That view may send input, terminal responses, and PTY resize requests; other
 views of the same Session render read-only. A non-focused split pane still owns
 the size of its distinct Session. Today mirrored panes attach through the
 Host's bounded replay journal and ended local Sessions persist a final-screen
-snapshot. A binary terminal snapshot format for exact mirror resynchronisation
-and long-session retention, with per-view backpressure, remains a post-1.0
-refinement.
+snapshot. Connection-wide send backpressure and terminal-safe trimming are in
+place. A binary terminal snapshot format, per-view backpressure, and full GUI
+reconnection after a Host restart remain post-1.0 refinements.
 
 ## Localization
 

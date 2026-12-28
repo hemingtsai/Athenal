@@ -39,7 +39,7 @@ final class AthenalPopUpButton: NSPopUpButton {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
+            .font: font ?? AthenalFont.serif(size: 13),
             .foregroundColor: isEnabled ? AthenalColor.text : AthenalColor.muted,
             .paragraphStyle: paragraph,
         ]

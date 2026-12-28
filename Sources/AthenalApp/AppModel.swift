@@ -7,7 +7,7 @@ import Foundation
 @MainActor
 final class AppModel {
     let host: HostClient
-    let daemon: DaemonClient
+    private var daemon: DaemonClient
 
     private(set) var state: AthenalUIState
     private(set) var sessions: [String: HostSessionSummary] = [:]
@@ -17,8 +17,13 @@ final class AppModel {
     var onRequestNotificationAuthorization: (() -> Void)?
     var isSessionFocused: ((String) -> Bool)?
     private(set) var unreadSessionIDs: Set<String> = []
+    private(set) var hostConnected = true
     private var isSaving = false
     private var needsSave = false
+    private var saveRetryTask: Task<Void, Never>?
+    private var saveFailureCount = 0
+    private var unreadPublishTask: Task<Void, Never>?
+    private var unreadPublishDesired = false
 
     private init(host: HostClient, daemon: DaemonClient, state: AthenalUIState) {
         self.host = host
@@ -31,13 +36,12 @@ final class AppModel {
         daemon: DaemonClient,
     ) async throws -> AppModel {
         let loaded = try await daemon.loadState()
-        if let state = loaded.state {
-            try? await host.setSnapshotPolicy(
-                retentionDays: state.settings.sessionSnapshotRetentionDays,
-                totalMegabytes: state.settings.sessionSnapshotTotalMegabytes,
-                perSessionMegabytes: 4,
-            )
-        }
+        let settings = loaded.state?.settings ?? AthenalSettings()
+        try? await host.setSnapshotPolicy(
+            retentionDays: settings.sessionSnapshotRetentionDays,
+            totalMegabytes: settings.sessionSnapshotTotalMegabytes,
+            perSessionMegabytes: 4,
+        )
         let summaries = try await host.listSessions()
         let model = AppModel(host: host, daemon: daemon, state: loaded.state ?? AthenalUIState())
         for summary in summaries {
@@ -257,11 +261,23 @@ final class AppModel {
         host.onDisconnect = { [weak self] error in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.hostConnected = false
                 let message = error?.localizedDescription ?? L10n.tr("The Session Host stopped accepting commands.")
                 self.unreadSessionIDs.removeAll()
                 self.publishUnreadCount()
+                self.notify()
                 self.onError?(L10n.fmt("Session Host disconnected: %@", message))
             }
+        }
+    }
+
+    func replaceDaemon(_ daemon: DaemonClient) {
+        self.daemon = daemon
+        publishUnreadCount()
+        if needsSave, !isSaving {
+            saveRetryTask?.cancel()
+            saveRetryTask = nil
+            persist()
         }
     }
 
@@ -304,6 +320,10 @@ final class AppModel {
             summary.cwd = cwd
             sessions[id] = summary
             notify()
+        case HostEventName.session:
+            guard let id = event.session, let summary = event.summary else { return }
+            sessions[id] = summary
+            notify()
         case HostEventName.notify:
             handleNotificationEvent(event)
         case HostEventName.error:
@@ -319,7 +339,7 @@ final class AppModel {
         guard let sessionID = event.session,
               let body = event.notificationBody?.trimmingCharacters(in: .whitespacesAndNewlines),
               !body.isEmpty,
-              let summary = sessions[sessionID],
+              sessions[sessionID] != nil,
               state.settings.notificationsEnabled
         else { return }
 
@@ -420,6 +440,9 @@ final class AppModel {
 
     func replaceSettings(_ settings: AthenalSettings) {
         let previouslyEnabled = state.settings.notificationsEnabled
+        let snapshotPolicyChanged =
+            state.settings.sessionSnapshotRetentionDays != settings.sessionSnapshotRetentionDays
+            || state.settings.sessionSnapshotTotalMegabytes != settings.sessionSnapshotTotalMegabytes
         state.settings = settings
         if !settings.notificationsEnabled {
             unreadSessionIDs.removeAll()
@@ -429,6 +452,20 @@ final class AppModel {
         }
         persist()
         notify()
+        if snapshotPolicyChanged {
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await self.host.setSnapshotPolicy(
+                        retentionDays: settings.sessionSnapshotRetentionDays,
+                        totalMegabytes: settings.sessionSnapshotTotalMegabytes,
+                        perSessionMegabytes: 4,
+                    )
+                } catch {
+                    self.onError?(error.localizedDescription)
+                }
+            }
+        }
     }
 
     // MARK: - Session, tab, and pane actions
@@ -459,7 +496,11 @@ final class AppModel {
                 sshTarget: target,
             )
         }
-        guard let index = state.workspaces.firstIndex(where: { $0.id == workspaceID }) else { return }
+        guard let index = state.workspaces.firstIndex(where: { $0.id == workspaceID }) else {
+            await discardOrphanedSession(summary, fallbackWorkspaceID: selectedWorkspace?.id)
+            return
+        }
+        let shouldFocus = state.selectedWorkspaceID == workspaceID
         if !state.workspaces[index].sessionIDs.contains(summary.id) {
             state.workspaces[index].sessionIDs.append(summary.id)
         }
@@ -467,7 +508,9 @@ final class AppModel {
         state.workspaces[index].tabs.append(tab)
         state.workspaces[index].selectedTabID = tab.id
         state.workspaces[index].isExpanded = true
-        state.selectedWorkspaceID = workspaceID
+        if shouldFocus {
+            state.selectedWorkspaceID = workspaceID
+        }
         persist()
         notify()
     }
@@ -478,7 +521,8 @@ final class AppModel {
         guard let tab = selectedTab,
               let paneID = tab.focusedPaneID,
               let focusedPane = tab.panes.first(where: { $0.id == paneID }),
-              let focusedSummary = sessions[focusedPane.sessionID]
+              let focusedSummary = sessions[focusedPane.sessionID],
+              let workspaceID = selectedWorkspace?.id
         else { return }
         let summary: HostSessionSummary
         if let remoteTarget = focusedSummary.sshTarget, !remoteTarget.isEmpty {
@@ -499,18 +543,28 @@ final class AppModel {
             let resolvedProfile = profile(withID: inheritedProfileID) ?? defaultProfile
             summary = try await createHostSession(cwd: cwd, profile: resolvedProfile)
         }
-        guard let workspaceIndex = selectedWorkspaceIndex,
+        guard let workspaceIndex = state.workspaces.firstIndex(where: { $0.id == workspaceID }),
               let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == tab.id })
-        else { return }
+        else {
+            await discardOrphanedSession(summary, fallbackWorkspaceID: workspaceID)
+            return
+        }
+        let shouldFocus = state.selectedWorkspaceID == workspaceID
+            && state.workspaces[workspaceIndex].selectedTabID == tab.id
+        var updated = state.workspaces[workspaceIndex].tabs[tabIndex]
+        let newPane = AthenalPane(sessionID: summary.id)
+        guard updated.split(paneID: paneID, placement: placement, with: newPane) else {
+            await discardOrphanedSession(summary, fallbackWorkspaceID: workspaceID)
+            return
+        }
         if !state.workspaces[workspaceIndex].sessionIDs.contains(summary.id) {
             state.workspaces[workspaceIndex].sessionIDs.append(summary.id)
         }
-        var updated = state.workspaces[workspaceIndex].tabs[tabIndex]
-        let newPane = AthenalPane(sessionID: summary.id)
-        guard updated.split(paneID: paneID, placement: placement, with: newPane) else { return }
         state.workspaces[workspaceIndex].tabs[tabIndex] = updated
-        state.workspaces[workspaceIndex].selectedTabID = updated.id
-        state.workspaces[workspaceIndex].isExpanded = true
+        if shouldFocus {
+            state.workspaces[workspaceIndex].selectedTabID = updated.id
+            state.workspaces[workspaceIndex].isExpanded = true
+        }
         persist()
         notify()
     }
@@ -791,6 +845,49 @@ final class AppModel {
         return summary
     }
 
+    /// A remote create can take long enough for the user to close the target
+    /// Workspace or Screen. Once the Host has created the Session, either place
+    /// it somewhere reachable or end it; never leave it only in `sessions`.
+    private func discardOrphanedSession(
+        _ summary: HostSessionSummary,
+        fallbackWorkspaceID: UUID?,
+    ) async {
+        do {
+            try await host.endSession(summary.id)
+        } catch {
+            let stillExists = (try? await host.listSessions())?.contains(where: { $0.id == summary.id })
+            if stillExists == false {
+                sessions.removeValue(forKey: summary.id)
+                unreadSessionIDs.remove(summary.id)
+                state.remoteSessions.removeValue(forKey: summary.id)
+                persist()
+                return
+            }
+            let fallbackIndex = fallbackWorkspaceID.flatMap { id in
+                state.workspaces.firstIndex(where: { $0.id == id })
+            } ?? selectedWorkspace.flatMap { workspace in
+                state.workspaces.firstIndex(where: { $0.id == workspace.id })
+            }
+            if let index = fallbackIndex {
+                if !state.workspaces[index].sessionIDs.contains(summary.id) {
+                    state.workspaces[index].sessionIDs.append(summary.id)
+                }
+                state.workspaces[index].isExpanded = true
+            }
+            onError?(L10n.fmt(
+                "Could not clean up a new Session after its destination was closed: %@",
+                error.localizedDescription,
+            ))
+            persist()
+            notify()
+            return
+        }
+        sessions.removeValue(forKey: summary.id)
+        unreadSessionIDs.remove(summary.id)
+        state.remoteSessions.removeValue(forKey: summary.id)
+        persist()
+    }
+
     private func createRemoteHostSession(
         runnerID: UUID?,
         runnerName: String,
@@ -1013,37 +1110,86 @@ final class AppModel {
     }
 
     private func publishUnreadCount() {
-        let count = unreadSessionIDs.count
-        Task { @MainActor [weak self] in
+        unreadPublishDesired = true
+        guard unreadPublishTask == nil else { return }
+        unreadPublishTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            try? await self.daemon.setUnreadCount(count)
+            while self.unreadPublishDesired, !Task.isCancelled {
+                self.unreadPublishDesired = false
+                let count = self.unreadSessionIDs.count
+                _ = try? await self.daemon.setUnreadCount(count)
+            }
+            self.unreadPublishTask = nil
         }
     }
 
     // MARK: - Persistence
 
     private func persist() {
+        saveRetryTask?.cancel()
+        saveRetryTask = nil
         guard !isSaving else {
             needsSave = true
             return
         }
         isSaving = true
+        needsSave = false
         let snapshot = state
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
                 try await self.daemon.saveState(snapshot)
                 self.isSaving = false
+                self.saveFailureCount = 0
                 if self.needsSave {
-                    self.needsSave = false
                     self.persist()
+                } else {
+                    self.saveRetryTask?.cancel()
+                    self.saveRetryTask = nil
                 }
             } catch {
                 self.isSaving = false
-                self.needsSave = false
-                self.onError?(L10n.fmt("Could not save workspace state: %@", error.localizedDescription))
+                self.needsSave = true
+                self.saveFailureCount += 1
+                if self.saveFailureCount == 1 {
+                    self.onError?(L10n.fmt("Could not save workspace state: %@", error.localizedDescription))
+                }
+                self.scheduleSaveRetry()
             }
         }
+    }
+
+    private func scheduleSaveRetry() {
+        guard saveRetryTask == nil else { return }
+        let exponent = min(max(saveFailureCount - 1, 0), 5)
+        let delay = Duration.seconds(min(30, 1 << exponent))
+        saveRetryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.saveRetryTask = nil
+            guard self.needsSave, !self.isSaving else { return }
+            self.persist()
+        }
+    }
+
+    var hasPendingSave: Bool {
+        isSaving || needsSave
+    }
+
+    /// Bypasses the retry backoff and waits for the latest state to reach the
+    /// Daemon. The caller replies to AppKit only after this returns.
+    func flushForTermination(timeout: TimeInterval = 5) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        if !isSaving, needsSave {
+            persist()
+        }
+        while Date() < deadline {
+            if !isSaving, !needsSave {
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        return !isSaving && !needsSave
     }
 
     private func notify() {

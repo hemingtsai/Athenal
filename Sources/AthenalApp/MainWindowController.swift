@@ -492,6 +492,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             selectedWorkspaceID: model.selectedWorkspace?.id,
             selectedScreenID: model.selectedTab?.id,
             activeSessionID: model.activeSessionID,
+            hostConnected: model.hostConnected,
         )
     }
 
@@ -504,7 +505,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         let controller = paneControllers[pane.id]
         let runnerName = model.runnerDisplayName(forSession: pane.sessionID)
-        let runnerText: String
+        var runnerText: String
         let dotColor: NSColor
         if summary.isRunning {
             runnerText = runnerName
@@ -519,6 +520,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 runnerText = L10n.fmt("%@ · %@", runnerName, state)
             }
             dotColor = summary.sshTarget == nil ? AthenalColor.muted : AthenalColor.warning
+        }
+        if summary.journalTruncated == true {
+            runnerText += " · " + L10n.tr("older history trimmed")
         }
         contentView.statusBar.update(
             runner: runnerText,
@@ -590,6 +594,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         for (paneID, host) in paneHostViews {
             let point = host.convert(event.locationInWindow, from: nil)
             if host.bounds.contains(point) {
+                if host.containsCloseButton(windowPoint: event.locationInWindow) {
+                    return
+                }
                 activatePane(paneID)
                 return
             }

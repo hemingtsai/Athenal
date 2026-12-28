@@ -1,5 +1,9 @@
 # Athenal 1.0 validation
 
+This is the historical validation record for the `v1.0.0` tag. Test counts and
+key counts below describe that tag, not the current development tree; current
+results are enforced by CI.
+
 Athenal 1.0.0 was validated on 2026-12-15 on an Apple Silicon Mac running macOS
 27.2.1, Xcode 27.0, and Swift 6.4. The package deployment target is macOS 26.
 

@@ -5,7 +5,7 @@ extension NSPasteboard.PasteboardType {
     static let athenalSidebarSession = NSPasteboard.PasteboardType("app.athenal.sidebar-session")
 }
 
-struct SidebarSessionItem {
+struct SidebarSessionItem: Equatable {
     let id: String
     let title: String
     let isRunning: Bool
@@ -14,7 +14,7 @@ struct SidebarSessionItem {
     var accent: AthenalRunnerAccent?
 }
 
-struct SidebarScreenItem {
+struct SidebarScreenItem: Equatable {
     let id: UUID?
     let title: String
     let isExpanded: Bool
@@ -23,7 +23,7 @@ struct SidebarScreenItem {
     var sessions: [SidebarSessionItem] = []
 }
 
-struct SidebarWorkspaceItem {
+struct SidebarWorkspaceItem: Equatable {
     let id: UUID
     let name: String
     let isExpanded: Bool
@@ -298,8 +298,14 @@ final class SidebarScreenRowView: SidebarBaseRowView {
         onToggle?()
     }
 
+    override func accessibilityPerformPress() -> Bool {
+        guard !isBackground, screenID != nil else { return false }
+        onSelect?()
+        return true
+    }
+
     private func draggedSessionID(from sender: NSDraggingInfo) -> String? {
-        guard let screenID,
+        guard screenID != nil,
               let payload = sender.draggingPasteboard.string(forType: .athenalSidebarSession)
         else { return nil }
         let parts = payload.split(separator: "|", maxSplits: 1)
@@ -607,6 +613,7 @@ final class SidebarView: NSView {
     private var selectedWorkspaceID: UUID?
     private var selectedScreenID: UUID?
     private var activeSessionID: String?
+    private var hostConnected = true
 
     override var isFlipped: Bool { true }
 
@@ -641,11 +648,24 @@ final class SidebarView: NSView {
         selectedWorkspaceID: UUID?,
         selectedScreenID: UUID?,
         activeSessionID: String?,
+        hostConnected: Bool,
     ) {
+        guard
+            workspaces != items
+                || selectedWorkspaceID != self.selectedWorkspaceID
+                || selectedScreenID != self.selectedScreenID
+                || activeSessionID != self.activeSessionID
+                || hostConnected != self.hostConnected
+        else { return }
         items = workspaces
         self.selectedWorkspaceID = selectedWorkspaceID
         self.selectedScreenID = selectedScreenID
         self.activeSessionID = activeSessionID
+        self.hostConnected = hostConnected
+        footerLabel.stringValue = hostConnected
+            ? L10n.tr("Session Host online")
+            : L10n.tr("Session Host offline")
+        footerDot.isOnline = hostConnected
         rebuildRows()
         needsLayout = true
         layoutSubtreeIfNeeded()
@@ -807,8 +827,12 @@ final class SidebarView: NSView {
 final class SidebarDotView: NSView {
     override var isFlipped: Bool { true }
 
+    var isOnline = true {
+        didSet { needsDisplay = true }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        AthenalColor.ok.setFill()
+        (isOnline ? AthenalColor.ok : AthenalColor.warning).setFill()
         NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2)).fill()
     }
 
