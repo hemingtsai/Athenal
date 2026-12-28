@@ -23,6 +23,35 @@ final class TerminalIOGate: @unchecked Sendable {
     }
 }
 
+/// One-shot bridge from the terminal's IO thread to the main actor: the first
+/// real grid resize is the point at which a new surface is ready to receive
+/// reconstructed output at the right width.
+private final class TerminalResizeSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: (@Sendable () -> Void)?
+    private var fired = false
+
+    func install(_ handler: @escaping @Sendable () -> Void) {
+        lock.lock()
+        if fired {
+            lock.unlock()
+            handler()
+            return
+        }
+        self.handler = handler
+        lock.unlock()
+    }
+
+    func fire() {
+        lock.lock()
+        fired = true
+        let handler = handler
+        self.handler = nil
+        lock.unlock()
+        handler?()
+    }
+}
+
 /// One attached terminal view. The view is detached (but the process and
 /// Session Host session keep running) when its tab closes or its window goes
 /// away.
@@ -39,6 +68,7 @@ final class TerminalPaneController: NSViewController,
     private let terminalSession: InMemoryTerminalSession
     private let sink: TerminalSink
     private let ioGate: TerminalIOGate
+    private let resizeSignal: TerminalResizeSignal
     private let terminalView = TerminalView(frame: .zero)
     // Athenal owns the application-level Command shortcuts (new tab, close,
     // splits, workspace navigation). Ghostty's macOS defaults bind many of the
@@ -98,12 +128,16 @@ final class TerminalPaneController: NSViewController,
 
         let gate = TerminalIOGate(authoritative: authoritative)
         ioGate = gate
+        let resizeSignal = TerminalResizeSignal()
+        self.resizeSignal = resizeSignal
         let session = InMemoryTerminalSession(
             write: { data in
                 guard gate.canSend() else { return }
                 host.input(sessionID: sessionID, data: data)
             },
             resize: { viewport in
+                guard viewport.columns > 0, viewport.rows > 0 else { return }
+                resizeSignal.fire()
                 guard gate.canSend() else { return }
                 host.resize(
                     sessionID: sessionID,
@@ -115,6 +149,15 @@ final class TerminalPaneController: NSViewController,
         terminalSession = session
         sink = TerminalSink(terminal: session)
         super.init(nibName: nil, bundle: nil)
+        resizeSignal.install { [weak self] in
+            Task { @MainActor [weak self] in
+                // The resize callback runs just before Ghostty applies the
+                // new grid on its IO thread. Leave that resize a moment to
+                // land before asking the Host for replay bytes.
+                try? await Task.sleep(for: .milliseconds(50))
+                self?.attachIfNeeded()
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -144,10 +187,6 @@ final class TerminalPaneController: NSViewController,
             terminalView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
 
-        if !attached {
-            attached = true
-            host.attach(sessionID: sessionID, viewID: viewID, sink: sink)
-        }
         if !visible {
             terminalView.setSurfaceVisible(false)
         }
@@ -190,6 +229,12 @@ final class TerminalPaneController: NSViewController,
 
     // MARK: - TerminalSurface delegates
 
+    private func attachIfNeeded() {
+        guard !attached, !detached else { return }
+        attached = true
+        host.attach(sessionID: sessionID, viewID: viewID, sink: sink)
+    }
+
     func terminalDidChangeTitle(_ title: String) {
         // Session titles are owned by the Host's foreground-process tracking;
         // shell-provided titles such as the working directory must not replace
@@ -199,6 +244,9 @@ final class TerminalPaneController: NSViewController,
     func terminalDidResize(_ size: TerminalGridMetrics) {
         columns = Int(size.columns)
         rows = Int(size.rows)
+        // A reattached Session receives its raw journal immediately after
+        // attach. The attach itself waits for the surface's first real IO
+        // resize; local metrics can still describe the old default grid.
         onGridSizeChange?(columns, rows)
     }
 

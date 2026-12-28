@@ -58,6 +58,11 @@ Session Host (one process per logged-in user)
   keeps snapshots in step. Remote Sessions keep their Runner/SSH label. The GUI
   deliberately ignores Ghostty's directory/command title callbacks so they
   cannot overwrite the process name.
+- When a GUI surface is created or reattached, it waits for the terminal's first
+  real IO-thread grid resize before attaching to the Host. The raw journal
+  replay is therefore parsed at the actual viewport width rather than the
+  terminal library's default grid; otherwise cursor-positioned prompt lines
+  reflow incorrectly and leave stray characters after a Session switch.
 - A view attaches by replaying the Session's journal, then follows live output.
   Mirrored and reattached views are rebuilt from that bounded history, which is
   the current resynchronisation mechanism.
