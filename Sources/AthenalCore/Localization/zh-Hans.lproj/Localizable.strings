@@ -11,6 +11,12 @@
 "%@, unread" = "%@，未读";
 "%@: %@" = "%@：%@";
 "%@: recording" = "%@：录制中";
+"%d Screens" = "%d 个 Screen";
+"%d Sessions" = "%d 个会话";
+"%d running" = "%d 个运行中";
+"%d sessions" = "%d 个会话";
+"%d unread" = "%d 条未读";
+"%d workspaces" = "%d 个工作区";
 "%dm %ds" = "%d 分 %d 秒";
 "A snapshot requires a UUID session id." = "快照需要 UUID 会话 ID。";
 "About Athenal" = "关于 Athenal";
@@ -191,16 +197,19 @@
 "Screen %@, %d sessions" = "Screen %@，%d 个会话";
 "Screen: %@" = "Screen：%@";
 "Search" = "搜索";
+"Search Sessions…" = "搜索会话…";
 "Select All" = "全选";
 "Selected" = "已选中";
 "Session" = "会话";
 "Session %@, %@, %@" = "会话 %@，%@，%@";
 "Session Host disconnected: %@" = "会话主机已断开：%@";
+"Session Host offline" = "会话主机离线";
 "Session Host online" = "会话主机在线";
 "Session Host returned no summary." = "会话主机未返回会话摘要。";
 "Session already exists" = "会话已存在";
 "Session is already running." = "会话已在运行。";
 "Session not found" = "找不到会话";
+"Sessions" = "会话";
 "Settings" = "设置";
 "Settings…" = "设置…";
 "Shell" = "Shell";
@@ -260,6 +269,7 @@
 "Workspace" = "工作区";
 "Workspace %@, %d screens" = "工作区 %@，%d 个 Screen";
 "Workspace %d" = "工作区 %d";
+"Workspaces" = "工作区";
 "Zoom" = "缩放";
 "attach requires session and view ids" = "attach 需要会话 ID 和视图 ID";
 "create requires a UUID session id" = "create 需要 UUID 会话 ID";
@@ -276,4 +286,5 @@
 "session" = "会话";
 "timed out" = "超时";
 "workspace" = "工作区";
+"…and %d more — use Search Sessions…" = "…另有 %d 个会话，请使用“搜索会话…”";
 "↑↓ Navigate    ↩ Open    ⎋ Close" = "↑↓ 导航    ↩ 打开    ⎋ 关闭";

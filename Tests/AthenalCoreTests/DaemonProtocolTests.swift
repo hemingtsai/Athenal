@@ -130,4 +130,31 @@ final class DaemonProtocolTests: XCTestCase {
         XCTAssertTrue(loaded.remoteSessions.isEmpty)
         XCTAssertEqual(loaded.workspaces.map(\.name), ["General"])
     }
+
+    func testMenuActionsQueueInOrderForTheGUI() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let socket = directory.appendingPathComponent("daemon.sock")
+        let server = try DaemonServer(
+            socketPath: socket.path,
+            service: DaemonStateService(
+                store: AthenalWorkspaceStore(fileURL: directory.appendingPathComponent("state.json")),
+            ),
+        )
+        server.start()
+        defer { server.stop() }
+
+        let workspaceID = UUID().uuidString
+        server.enqueueUIAction(DaemonUIAction(kind: .openWorkspace, target: workspaceID))
+        server.enqueueUIAction(DaemonUIAction(kind: .searchSessions))
+
+        let client = try DaemonClient(path: socket.path)
+        defer { client.close() }
+        let first = try await client.takeUIAction()
+        let second = try await client.takeUIAction()
+        XCTAssertEqual(first, DaemonUIAction(kind: .openWorkspace, target: workspaceID))
+        XCTAssertEqual(second, DaemonUIAction(kind: .searchSessions))
+        let third = try await client.takeUIAction()
+        XCTAssertNil(third)
+    }
 }

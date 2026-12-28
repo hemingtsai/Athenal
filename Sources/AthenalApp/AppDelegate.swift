@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: MainWindowController?
     private var hostClient: HostClient?
     private var daemonClient: DaemonClient?
+    private var daemonActionTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_: Notification) {
         AthenalFont.registerBundledFonts()
@@ -16,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         windowController?.applicationDidBecomeActive(notification)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        daemonActionTask?.cancel()
     }
 
     func installMainMenu(settings: AthenalSettings) {
@@ -134,9 +139,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let controller = MainWindowController(model: model)
                 self?.windowController = controller
                 controller.showWindow(nil)
+                self?.startDaemonActionPolling()
             } catch {
                 self?.presentStartupFailure(error)
             }
+        }
+    }
+
+    private func startDaemonActionPolling() {
+        daemonActionTask?.cancel()
+        daemonActionTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, let daemon = self.daemonClient else { break }
+                do {
+                    if let action = try await daemon.takeUIAction() {
+                        self.handleDaemonUIAction(action)
+                    }
+                } catch {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
+    }
+
+    private func handleDaemonUIAction(_ action: DaemonUIAction) {
+        guard let controller = windowController else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        controller.showWindow(nil)
+        switch action.kind {
+        case .openWorkspace:
+            guard let target = action.target, let id = UUID(uuidString: target) else { return }
+            controller.openWorkspace(id)
+        case .openSession:
+            guard let target = action.target, !target.isEmpty else { return }
+            controller.openSession(target)
+        case .searchSessions:
+            controller.quickOpenAction(nil)
         }
     }
 

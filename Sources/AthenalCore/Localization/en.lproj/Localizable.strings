@@ -11,6 +11,12 @@
 "%@, unread" = "%@, unread";
 "%@: %@" = "%@: %@";
 "%@: recording" = "%@: recording";
+"%d Screens" = "%d Screens";
+"%d Sessions" = "%d Sessions";
+"%d running" = "%d running";
+"%d sessions" = "%d sessions";
+"%d unread" = "%d unread";
+"%d workspaces" = "%d workspaces";
 "%dm %ds" = "%dm %ds";
 "A snapshot requires a UUID session id." = "A snapshot requires a UUID session id.";
 "About Athenal" = "About Athenal";
@@ -191,16 +197,19 @@
 "Screen %@, %d sessions" = "Screen %@, %d sessions";
 "Screen: %@" = "Screen: %@";
 "Search" = "Search";
+"Search Sessions…" = "Search Sessions…";
 "Select All" = "Select All";
 "Selected" = "Selected";
 "Session" = "Session";
 "Session %@, %@, %@" = "Session %@, %@, %@";
 "Session Host disconnected: %@" = "Session Host disconnected: %@";
+"Session Host offline" = "Session Host offline";
 "Session Host online" = "Session Host online";
 "Session Host returned no summary." = "Session Host returned no summary.";
 "Session already exists" = "Session already exists";
 "Session is already running." = "Session is already running.";
 "Session not found" = "Session not found";
+"Sessions" = "Sessions";
 "Settings" = "Settings";
 "Settings…" = "Settings…";
 "Shell" = "Shell";
@@ -260,6 +269,7 @@
 "Workspace" = "Workspace";
 "Workspace %@, %d screens" = "Workspace %@, %d screens";
 "Workspace %d" = "Workspace %d";
+"Workspaces" = "Workspaces";
 "Zoom" = "Zoom";
 "attach requires session and view ids" = "attach requires session and view ids";
 "create requires a UUID session id" = "create requires a UUID session id";
@@ -276,4 +286,5 @@
 "session" = "session";
 "timed out" = "timed out";
 "workspace" = "workspace";
+"…and %d more — use Search Sessions…" = "…and %d more — use Search Sessions…";
 "↑↓ Navigate    ↩ Open    ⎋ Close" = "↑↓ Navigate    ↩ Open    ⎋ Close";

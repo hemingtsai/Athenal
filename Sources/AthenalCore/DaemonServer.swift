@@ -10,6 +10,8 @@ public final class DaemonServer: @unchecked Sendable {
     private let listenerPath: String
     private let acceptQueue = DispatchQueue(label: "app.athenal.daemon.accept", qos: .userInitiated)
     private let lock = NSLock()
+    private let actionLock = NSLock()
+    private var pendingActions: [DaemonUIAction] = []
     private var stopped = false
     public var onUnreadCountChange: (@Sendable (Int) -> Void)?
 
@@ -26,6 +28,31 @@ public final class DaemonServer: @unchecked Sendable {
         acceptQueue.async { [weak self] in
             self?.acceptLoop()
         }
+    }
+
+    /// Current persisted document, used by the Daemon's own menu without
+    /// opening another IPC connection.
+    public func currentState() -> AthenalUIState? {
+        guard let loaded = try? service.load() else { return nil }
+        return loaded.state
+    }
+
+    /// Queues a command for the GUI. The menu may be clicked while the GUI is
+    /// closed; the newly launched GUI polls and consumes the action.
+    public func enqueueUIAction(_ action: DaemonUIAction) {
+        actionLock.lock()
+        pendingActions.append(action)
+        if pendingActions.count > 32 {
+            pendingActions.removeFirst(pendingActions.count - 32)
+        }
+        actionLock.unlock()
+    }
+
+    private func takeNextUIAction() -> DaemonUIAction? {
+        actionLock.lock()
+        defer { actionLock.unlock() }
+        guard !pendingActions.isEmpty else { return nil }
+        return pendingActions.removeFirst()
     }
 
     /// Removes remote Session records after the user explicitly chose to end
@@ -139,6 +166,8 @@ public final class DaemonServer: @unchecked Sendable {
         case DaemonOperation.setUnreadCount:
             onUnreadCountChange?(max(0, request.unreadCount ?? 0))
             return DaemonReply(id: request.id, ok: true)
+        case DaemonOperation.takeAction:
+            return DaemonReply(id: request.id, ok: true, action: takeNextUIAction())
         default:
             return DaemonReply(id: request.id, ok: false, error: AthenalL10n.fmt("Unknown daemon operation: %@", request.op))
         }

@@ -176,6 +176,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         presentQuickOpen()
     }
 
+    func openWorkspace(_ id: UUID) {
+        model.selectWorkspace(id)
+        scheduleFocus()
+    }
+
+    func openSession(_ sessionID: String) {
+        model.openSession(sessionID)
+        scheduleFocus()
+    }
+
     @objc func splitRightAction(_ sender: Any?) {
         splitActivePane(placement: .right)
     }

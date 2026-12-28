@@ -73,6 +73,11 @@ public final class DaemonClient: @unchecked Sendable {
         _ = try await request(op: DaemonOperation.setUnreadCount, state: nil, unreadCount: max(0, count))
     }
 
+    public func takeUIAction() async throws -> DaemonUIAction? {
+        let reply = try await request(op: DaemonOperation.takeAction, state: nil)
+        return reply.action
+    }
+
     private func request(
         op: String,
         state: AthenalUIState?,

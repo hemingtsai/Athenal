@@ -9,7 +9,25 @@ public enum DaemonOperation {
     public static let loadState = "loadState"
     public static let saveState = "saveState"
     public static let setUnreadCount = "setUnreadCount"
+    public static let takeAction = "takeAction"
     public static let ping = "ping"
+}
+
+public enum DaemonUIActionKind: String, Codable, Sendable {
+    case openWorkspace
+    case openSession
+    case searchSessions
+}
+
+/// One-shot commands raised by the menu-bar Daemon and consumed by the GUI.
+public struct DaemonUIAction: Codable, Sendable, Equatable {
+    public var kind: DaemonUIActionKind
+    public var target: String?
+
+    public init(kind: DaemonUIActionKind, target: String? = nil) {
+        self.kind = kind
+        self.target = target
+    }
 }
 
 public struct DaemonRequest: Codable, Sendable {
@@ -37,6 +55,7 @@ public struct DaemonReply: Codable, Sendable {
     public var error: String?
     public var state: AthenalUIState?
     public var hasState: Bool?
+    public var action: DaemonUIAction?
 
     public init(
         id: String? = nil,
@@ -44,12 +63,14 @@ public struct DaemonReply: Codable, Sendable {
         error: String? = nil,
         state: AthenalUIState? = nil,
         hasState: Bool? = nil,
+        action: DaemonUIAction? = nil,
     ) {
         self.id = id
         self.ok = ok
         self.error = error
         self.state = state
         self.hasState = hasState
+        self.action = action
     }
 }
 

@@ -3,12 +3,16 @@ import AthenalCore
 import Darwin
 
 @MainActor
-final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
+final class DaemonAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var server: DaemonServer?
     private var statusItem: NSStatusItem?
+    private let statusMenu = NSMenu()
     private var singletonLockFD: Int32 = -1
     private var unreadCount = 0
     private var hasStatusImage = false
+    private var cachedHostSessions: [HostSessionSummary] = []
+    private var hostConnected = false
+    private var sessionRefreshTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_: Notification) {
         guard acquireSingletonLock() else {
@@ -33,9 +37,11 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         installStatusItem()
+        startSessionRefresh()
     }
 
     func applicationWillTerminate(_: Notification) {
+        sessionRefreshTask?.cancel()
         server?.stop()
         if singletonLockFD >= 0 {
             close(singletonLockFD)
@@ -70,25 +76,166 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             button.setAccessibilityLabel(AthenalL10n.tr("Athenal background service"))
         }
 
-        let menu = NSMenu()
+        statusMenu.delegate = self
+        statusMenu.autoenablesItems = false
+        item.menu = statusMenu
+        statusItem = item
+        updateUnreadCount(0)
+        rebuildMenu()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        rebuildMenu()
+    }
+
+    private func rebuildMenu() {
+        statusMenu.removeAllItems()
+        let state = server?.currentState()
+        let workspaces = (state?.workspaces ?? []).sorted { $0.sortOrder < $1.sortOrder }
+        let hostSessions = cachedHostSessions
+        let runningCount = hostSessions.filter(\.isRunning).count
+
+        var summaryParts = [
+            AthenalL10n.fmt("%d workspaces", workspaces.count),
+            AthenalL10n.fmt("%d sessions", hostSessions.count),
+        ]
+        if hostConnected {
+            summaryParts.append(AthenalL10n.fmt("%d running", runningCount))
+        } else {
+            summaryParts.append(AthenalL10n.tr("Session Host offline"))
+        }
+        if unreadCount > 0 {
+            summaryParts.append(AthenalL10n.fmt("%d unread", unreadCount))
+        }
+        addInfoItem(summaryParts.joined(separator: " · "))
+        statusMenu.addItem(.separator())
+
         let open = NSMenuItem(
             title: AthenalL10n.tr("Open Athenal"),
             action: #selector(openAthenal),
             keyEquivalent: "",
         )
         open.target = self
-        menu.addItem(open)
-        menu.addItem(.separator())
+        statusMenu.addItem(open)
+        let search = NSMenuItem(
+            title: AthenalL10n.tr("Search Sessions…"),
+            action: #selector(searchSessionsFromMenu),
+            keyEquivalent: "",
+        )
+        search.target = self
+        statusMenu.addItem(search)
+
+        if !workspaces.isEmpty {
+            statusMenu.addItem(.separator())
+            addInfoItem(AthenalL10n.tr("Workspaces"))
+            for workspace in workspaces {
+                let counts = "\(AthenalL10n.fmt("%d Screens", workspace.tabs.count)) · \(AthenalL10n.fmt("%d Sessions", workspace.sessionIDs.count))"
+                let item = NSMenuItem(
+                    title: "\(workspace.name) — \(counts)",
+                    action: #selector(openWorkspaceFromMenu(_:)),
+                    keyEquivalent: "",
+                )
+                item.target = self
+                item.representedObject = workspace.id.uuidString
+                item.state = workspace.id == state?.selectedWorkspaceID ? .on : .off
+                statusMenu.addItem(item)
+            }
+        }
+
+        let orderedSessions = orderedSessionsForMenu(
+            sessions: hostSessions,
+            workspaces: workspaces,
+        )
+        if !orderedSessions.isEmpty {
+            statusMenu.addItem(.separator())
+            addInfoItem(AthenalL10n.tr("Sessions"))
+            let limit = 12
+            for summary in orderedSessions.prefix(limit) {
+                let override = state?.sessionTitles[summary.id]?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let title = (override?.isEmpty == false ? override! : summary.title)
+                let workspaceName = workspaces.first(where: { $0.sessionIDs.contains(summary.id) })?.name
+                let status = summary.isRunning ? "●" : "○"
+                let label = workspaceName.map { "\(status)  \(title) — \($0)" } ?? "\(status)  \(title)"
+                let item = NSMenuItem(
+                    title: label,
+                    action: #selector(openSessionFromMenu(_:)),
+                    keyEquivalent: "",
+                )
+                item.target = self
+                item.representedObject = summary.id
+                item.toolTip = summary.cwd
+                statusMenu.addItem(item)
+            }
+            if orderedSessions.count > limit {
+                addInfoItem(AthenalL10n.fmt(
+                    "…and %d more — use Search Sessions…",
+                    orderedSessions.count - limit,
+                ))
+            }
+        }
+
+        statusMenu.addItem(.separator())
         let quit = NSMenuItem(
             title: AthenalL10n.tr("Quit Athenal…"),
             action: #selector(quitAthenal),
             keyEquivalent: "",
         )
         quit.target = self
-        menu.addItem(quit)
-        item.menu = menu
-        statusItem = item
-        updateUnreadCount(0)
+        statusMenu.addItem(quit)
+    }
+
+    private func addInfoItem(_ title: String) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        statusMenu.addItem(item)
+    }
+
+    private func orderedSessionsForMenu(
+        sessions: [HostSessionSummary],
+        workspaces: [AthenalWorkspace],
+    ) -> [HostSessionSummary] {
+        let byID = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        var ordered: [HostSessionSummary] = []
+        var seen = Set<String>()
+        for workspace in workspaces {
+            for id in workspace.sessionIDs {
+                guard let session = byID[id], seen.insert(id).inserted else { continue }
+                ordered.append(session)
+            }
+        }
+        for session in sessions where seen.insert(session.id).inserted {
+            ordered.append(session)
+        }
+        return ordered
+    }
+
+    private func startSessionRefresh() {
+        sessionRefreshTask?.cancel()
+        sessionRefreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshSessionSnapshot()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func refreshSessionSnapshot() async {
+        let snapshot: (connected: Bool, sessions: [HostSessionSummary]) = await Task.detached(
+            priority: .utility,
+        ) {
+            guard let client = try? HostClient(requestTimeout: 2) else {
+                return (false, [])
+            }
+            defer { client.close() }
+            do {
+                return (true, try await client.listSessions())
+            } catch {
+                return (false, [])
+            }
+        }.value
+        hostConnected = snapshot.connected
+        cachedHostSessions = snapshot.sessions
     }
 
     private func updateUnreadCount(_ count: Int) {
@@ -141,6 +288,25 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+    }
+
+    @objc private func searchSessionsFromMenu() {
+        server?.enqueueUIAction(DaemonUIAction(kind: .searchSessions))
+        openAthenal()
+    }
+
+    @objc private func openWorkspaceFromMenu(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? String,
+              UUID(uuidString: target) != nil
+        else { return }
+        server?.enqueueUIAction(DaemonUIAction(kind: .openWorkspace, target: target))
+        openAthenal()
+    }
+
+    @objc private func openSessionFromMenu(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? String, !target.isEmpty else { return }
+        server?.enqueueUIAction(DaemonUIAction(kind: .openSession, target: target))
+        openAthenal()
     }
 
     @objc private func quitAthenal() {
