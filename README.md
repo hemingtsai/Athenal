@@ -5,11 +5,13 @@
 A native macOS terminal for local and remote sessions, built on
 [libghostty](https://ghostty.org/).
 
-Athenal organises terminal processes as **Workspaces** and **Sessions**. A
-Workspace is a local, named grouping; a Session pins its Runner at creation and
-can be shown in more than one split. Closing a view does not end the
-process. Remote sessions are plain SSH + tmux sessions, so no Athenal agent is
-installed on the remote host.
+Athenal organises terminal processes as **Workspaces**, **Screens**, and
+**Sessions**. A Workspace is a local named grouping; each Screen is one split
+layout inside that Workspace and contains one or more Session panes. A Session
+pins its Runner at creation and can be shown in more than one pane. Closing a
+view does not end its Session; closing a Screen ends every Session it shows.
+Remote sessions are plain SSH + tmux sessions, so no Athenal agent is installed
+on the remote host.
 
 ## Status
 
@@ -39,7 +41,7 @@ The product and architecture decisions are recorded in
   retention (default seven days / 256 MiB). Terminal output is never written as
   an unbounded log.
 - Remote sessions use one dedicated tmux session per pane; tmux is only the
-  keep-alive layer, while Athenal owns tabs, splits, and view state.
+  keep-alive layer, while Athenal owns Screens, splits, and view state.
 
 ## Building
 
@@ -58,8 +60,10 @@ Daemon owns the Workspace document, appears in the menu bar, and can reopen the
 GUI while local Sessions keep running.
 
 The development app currently includes the custom Athenal window shell, a
-Workspace → Session sidebar, titlebar tabs, split panes with draggable
-dividing lines, mirrored pane views, a detached per-user Session Host, a
+Workspace → Screen → Session sidebar, titlebar Screen tabs, split panes with
+draggable dividing lines and same-Screen pane reordering, left/right/up/down
+splits, mirrored pane views, per-Runner accent colors, a detached per-user
+Session Host, a
 menu-bar Daemon, local profiles with shell, environment, working-directory and
 startup-command fields, a Settings window, Launch at Login control, a searchable
 Command Palette and Quick Open, configurable keybindings with a visual
@@ -75,9 +79,11 @@ interface, settings, dialogs, Daemon menus, and terminal notifications are
 available in English and Simplified Chinese. Workspace state is owned by the
 Daemon. Local Sessions automatically take the name of their foreground program
 (for example `zsh`, `vim`, or `node`) and can be given a persistent display
-name from the sidebar or tab context menu, by double-clicking a tab, or through
-File → Rename Session…. Closing a tab or its × ends the Session(s) shown in
-that tab and closes every view of them; Close View removes only that pane view.
+name from the sidebar or Screen context menu, by double-clicking a Screen, or
+through File → Rename Session…. Closing a Screen or its × ends the Session(s)
+shown in that Screen and closes every view of them; Close View removes only
+that pane view. Deleting a Workspace ends all of its Sessions after
+confirmation; Sessions not shown in a Screen appear in the Background group.
 Release validation is recorded in
 [docs/release-validation.md](docs/release-validation.md).
 

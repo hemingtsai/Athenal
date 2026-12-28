@@ -9,11 +9,16 @@ working architecture, not a wish list.
   placeholder primary flows.
 - Workspaces are local named groups and are never synchronised. Sessions belong
   to one Workspace, pin their Runner at creation, and do not migrate.
-- Closing a view or tab never ends a Session. `End Session` is an explicit
-  destructive action. A Session that exits naturally remains readable with its
-  final screen until retention cleanup.
+- Closing a view never ends a Session. Closing a Screen (the tab-level split
+  container) or deleting a Workspace ends every Session it shows and is an
+  explicit destructive action; `End Session` remains available for one Session.
+  A Session that exits naturally remains readable with its final screen until
+  retention cleanup.
 - Athenal is single-window. The window shows one Workspace with independent
-  tab and split layouts. One Session may be mirrored into several views.
+  Screen and split layouts. One Session may be mirrored into several views.
+- Each Runner can carry a semantic accent color from a fixed palette. The
+  color is presentation only: it tints the focused Session's pane header,
+  active Screen tab, and Sidebar markers without changing Session identity.
 - The UI design language is Zroutery's Industrial Desktop: neutral monochrome,
   hairlines, square corners, no cards, no navigation icons, Noto Serif SC for
   interface copy and IBM Plex Mono for identifiers and terminal content.
@@ -37,8 +42,9 @@ Session Host (one process per logged-in user)
 ```
 
 - The Daemon persists workspaces, optional per-Session display titles, local
-  profiles, runners, remote Session records, settings (including keymap
-  overrides), and window/tab/pane layout in the current state document. It
+  profiles, runners (including optional accent colors), remote Session records,
+  settings (including keymap overrides), and window/Screen/pane layout in the
+  current state document. It
   starts at login as an SMAppService login item. A normal Quit exits
   successfully; the GUI starts the helper again on demand.
 - The Session Host owns live terminals, terminal mirrors, PTY/SSH connectors,
@@ -91,7 +97,7 @@ Session Host (one process per logged-in user)
   is truncated from the front when over the per-session limit, and the oldest
   snapshots are evicted first. General Settings exposes the lifetime and total
   budget.
-- A fresh Host restores snapshots as exited local Sessions, so their tabs,
+- A fresh Host restores snapshots as exited local Sessions, so their Screens,
   metadata, and final screens return after a Host restart or full quit.
 - There are no per-session output logs; snapshot retention is the only
   terminal-content persistence.
@@ -99,29 +105,35 @@ Session Host (one process per logged-in user)
   from the Host's runtime title. The override survives GUI and Daemon restarts,
   is removed when the Session is removed, and falls back to the runtime title
   when absent.
-- The workspace document and snapshot metadata carry versions. State version 7
-  adds the Session-title map; older documents decode it as empty. Migrations
-  fill newer defaults.
+- The workspace document and snapshot metadata carry versions. State version 8
+  adds Runner accent colors and per-Screen expansion state; older documents
+  decode missing accents as neutral and Screens as expanded. Migrations fill
+  newer defaults.
 
 ## Implementation status
 
 The current development tree implements:
 
 - the Athenal application bundle, custom titlebar, collapsible Workspace →
-  Session sidebar, titlebar tabs, status bar, and empty-workspace state;
+  Screen → Session sidebar with a Background group for undisplayed Sessions,
+  titlebar Screen tabs, status bar, and empty-workspace state;
 - a detached Session Host reached over a user-only Unix socket, with a
   `posix_spawn` PTY helper, session create/list/attach/detach/input/resize/end,
   title/cwd metadata, and graceful process-exit events;
 - an embedded menu-bar Daemon registered as a login item, owning the
-  workspace/tab document over a peer-validated Unix socket, with Open Athenal
+  workspace/Screen document over a peer-validated Unix socket, with Open Athenal
   and a confirmed Quit that ends local sessions, retains their closed-session
   history, and asks separately about remote sessions;
-- binary split trees with draggable dividers, pane headers that appear only in
-  split tabs, focus transfer, and mirrored panes of one Session. Close View
-  detaches one pane; closing a tab (including its × button) ends every Session
-  shown in that tab and removes their other views;
+- binary split trees with draggable dividers, left/right/above/below insertion,
+  pane headers that appear only in split Screens, drag-to-swap reordering within
+  one Screen, focus transfer, and mirrored panes of one Session. Close View
+  detaches one pane; closing a Screen (including its × button) ends every
+  Session shown in it and removes their other views;
+- Workspace deletion that ends every Session in the Workspace after
+  confirmation, then removes the grouping; deleting the last Workspace creates
+  a fresh default Workspace;
 - versioned layout persistence (version 1's flat tab list migrates to pane
-  trees), including per-tab focused-pane state;
+  trees), including per-Screen focused-pane and expansion state;
 - GUI and Daemon lifetime separation: quitting the GUI leaves the Daemon and
   Host alive, and reopening the GUI reconnects to the same sessions;
 - a Settings window with Launch at Login control, local profiles (shell,
@@ -129,11 +141,14 @@ The current development tree implements:
   keybinding editor with live shortcut recording, conflict detection, unbinding
   and restore-defaults. General, Profiles, and Runners share aligned label and
   control columns, with flat custom-drawn selectors;
-- persistent Session display names editable from the sidebar or tab context
-  menu, by double-clicking a tab, or through File → Rename Session…, shown
-  consistently in the sidebar, tabs, pane headers, Quick Open, and
+- persistent Session display names editable from the sidebar or Screen context
+  menu, by double-clicking a Screen, or through File → Rename Session…, shown
+  consistently in the sidebar, Screen tabs, pane headers, Quick Open, and
   notifications. Without an override, a local Session uses its running
   program's executable name;
+- per-Runner accent colors selected from a preset light/dark palette in
+  Settings, applied immediately to existing Sessions' pane headers, active
+  Screen tab, and Sidebar markers;
 - New Session with Profile, Command Palette, and Quick Open, all driven from the
   persisted keymap so menu shortcuts and palette displays stay in sync;
 - desktop notifications from OSC 9, OSC 777 and long-running command completion
