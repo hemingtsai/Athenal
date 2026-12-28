@@ -126,7 +126,8 @@ the same artifact locally:
 
 The DMG contains an Applications shortcut and an `Installation.txt` with the
 Gatekeeper flow for ad-hoc-signed builds. The app bundle carries the MIT/Apache
-and third-party license files.
+and third-party license files, including Ghostty, libghostty-spm, and
+DisplayLink texts under `Contents/Resources/Licenses/ThirdParty/`.
 
 ## License
 

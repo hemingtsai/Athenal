@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Show toolchain
         run: |
@@ -47,6 +47,11 @@ jobs:
           test -f dist/Athenal.app/Contents/Resources/Licenses/LICENSE-MIT
           test -f dist/Athenal.app/Contents/Resources/Licenses/LICENSE-APACHE
           test -f dist/Athenal.app/Contents/Resources/Licenses/THIRD_PARTY_NOTICES.md
+          test -s dist/Athenal.app/Contents/Resources/Licenses/ThirdParty/Ghostty/LICENSE
+          test -s dist/Athenal.app/Contents/Resources/Licenses/ThirdParty/Ghostty/source.patch
+          test -s dist/Athenal.app/Contents/Resources/Licenses/ThirdParty/libghostty-spm/LICENSE
+          test -s dist/Athenal.app/Contents/Resources/Licenses/ThirdParty/DisplayLink/LICENSE
+          test -s dist/Athenal.app/Contents/Resources/Licenses/ThirdParty/GhosttyKit-manifest.json
 
       - name: Verify ad-hoc signature
         run: |

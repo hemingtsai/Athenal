@@ -20,14 +20,17 @@ Athenal uses the Ghostty terminal core and renderer through the
 
 The pinned distribution contains additional MIT-licensed Swift host code and
 patches to libghostty for Apple hosts. The binary artifact carries the Ghostty
-and libghostty-spm license texts and a source manifest under
-`Headers/Licenses/`.
+and libghostty-spm license texts and a source manifest. Athenal places those
+files under `Contents/Resources/Licenses/ThirdParty/` in the app bundle.
 
 ## DisplayLink
 
 - Project: DisplayLink — https://github.com/Lakr233/DisplayLink
 - License: MIT
-- Copyright: its respective authors
+- Copyright: 2024 Lakr Aream
+
+The DisplayLink license text is also shipped under
+`Contents/Resources/Licenses/ThirdParty/DisplayLink/`.
 
 ## Noto Serif SC
 

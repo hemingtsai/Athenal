@@ -49,6 +49,22 @@ mkdir -p "$APP/Contents/Resources/Licenses"
 cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/THIRD_PARTY_NOTICES.md" \
   "$APP/Contents/Resources/Licenses/"
 
+THIRD_PARTY_LICENSES="$APP/Contents/Resources/Licenses/ThirdParty"
+mkdir -p \
+  "$THIRD_PARTY_LICENSES/Ghostty" \
+  "$THIRD_PARTY_LICENSES/libghostty-spm" \
+  "$THIRD_PARTY_LICENSES/DisplayLink"
+cp "$BIN_PATH/include/Licenses/ghostty/LICENSE" \
+  "$THIRD_PARTY_LICENSES/Ghostty/LICENSE"
+cp "$BIN_PATH/include/Licenses/ghostty/source.patch" \
+  "$THIRD_PARTY_LICENSES/Ghostty/source.patch"
+cp "$BIN_PATH/include/Licenses/libghostty-spm/LICENSE" \
+  "$THIRD_PARTY_LICENSES/libghostty-spm/LICENSE"
+cp "$BIN_PATH/include/Licenses/manifest.json" \
+  "$THIRD_PARTY_LICENSES/GhosttyKit-manifest.json"
+cp "$ROOT/Support/Licenses/DisplayLink/LICENSE" \
+  "$THIRD_PARTY_LICENSES/DisplayLink/LICENSE"
+
 if [[ -n "${ATHENAL_VERSION:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${ATHENAL_VERSION}" \
     "$APP/Contents/Info.plist"

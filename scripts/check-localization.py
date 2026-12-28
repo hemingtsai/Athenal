@@ -20,7 +20,8 @@ LOCALIZATION_DIR = ROOT / "Sources" / "AthenalCore" / "Localization"
 LANGUAGES = ("en", "zh-Hans")
 KEY_PATTERN = re.compile(r'(?:(?:Athenal)?L10n)\.(tr|fmt)\(\s*"((?:\\.|[^"\\])*)"')
 FORMAT_PATTERN = re.compile(
-    r"%(?!%)(?:\d+\$)?[-+0# ]*(?:\d+|\*)?(?:\.\d+|\*)?(?:hh|h|ll|l|q|L|z|t|j)?([@dDiouxXeEfFgGaAcCsSp])"
+    r"%%|%(?!%)(?:\d+\$)?[-+0# ]*(?:\d+|\*)?(?:\.\d+|\*)?"
+    r"(?:hh|h|ll|l|q|L|z|t|j)?([@dDiouxXeEfFgGaAcCsSp])"
 )
 
 
@@ -59,8 +60,14 @@ def used_keys() -> tuple[set[str], set[str]]:
     return all_keys, format_keys
 
 
-def format_types(value: str) -> list[str]:
-    return FORMAT_PATTERN.findall(value)
+def format_specifiers(value: str) -> list[str]:
+    """Return full specifiers so position, width, length, and argument count
+    must all match. Literal %% escapes are consumed and ignored."""
+    return [
+        match.group(0)
+        for match in FORMAT_PATTERN.finditer(value)
+        if match.group(0) != "%%"
+    ]
 
 
 def main() -> int:
@@ -84,8 +91,8 @@ def main() -> int:
         problems.append(f"en: missing key {key!r}")
 
     for key in sorted(format_keys & english_keys & chinese_keys):
-        english_formats = format_types(tables["en"][key])
-        chinese_formats = format_types(tables["zh-Hans"][key])
+        english_formats = format_specifiers(tables["en"][key])
+        chinese_formats = format_specifiers(tables["zh-Hans"][key])
         if english_formats != chinese_formats:
             problems.append(
                 f"format mismatch for {key!r}: en={english_formats}, zh-Hans={chinese_formats}",
