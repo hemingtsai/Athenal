@@ -135,6 +135,11 @@ The current development tree implements:
   one Screen, focus transfer, and mirrored panes of one Session. Close View
   detaches one pane; closing a Screen (including its × button) ends every
   Session shown in it and removes their other views;
+- existing Sessions can move between Screens in the same Workspace without
+  restarting their Host process, by dragging a Sidebar Session row onto a
+  Screen or choosing “Move to Current Screen”. The target gains a split pane;
+  an emptied source Screen is removed, and a Session already present in the
+  target is focused rather than duplicated;
 - Workspace deletion that ends every Session in the Workspace after
   confirmation, then removes the grouping; deleting the last Workspace creates
   a fresh default Workspace;

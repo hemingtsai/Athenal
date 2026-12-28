@@ -10,6 +10,9 @@ Athenal organises terminal processes as **Workspaces**, **Screens**, and
 layout inside that Workspace and contains one or more Session panes. A Session
 pins its Runner at creation and can be shown in more than one pane. Closing a
 view does not end its Session; closing a Screen ends every Session it shows.
+Existing Sessions can be merged into another Screen in the same Workspace by
+dragging their Sidebar row onto the Screen, or by choosing “Move to Current
+Screen” from the Session context menu.
 Remote sessions are plain SSH + tmux sessions, so no Athenal agent is installed
 on the remote host.
 
