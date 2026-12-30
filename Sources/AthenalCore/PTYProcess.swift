@@ -90,11 +90,16 @@ public struct PTYProcess: Sendable {
             close(master)
             throw PTYError.system("unlockpt", code)
         }
-        guard let name = ptsname(master) else {
+        var nameBuffer = [CChar](repeating: 0, count: 1024)
+        guard ptsname_r(master, &nameBuffer, nameBuffer.count) == 0 else {
             let code = errno
             close(master)
-            throw PTYError.system("ptsname", code)
+            throw PTYError.system("ptsname_r", code)
         }
+        let name = String(
+            decoding: nameBuffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) },
+            as: UTF8.self,
+        )
 
         var size = winsize(
             ws_row: UInt16(clamping: rows),
@@ -104,11 +109,11 @@ public struct PTYProcess: Sendable {
         )
         _ = ioctl(master, TIOCSWINSZ, &size)
 
-        let slave = open(name, O_RDWR | O_NOCTTY)
+        let slave = name.withCString { open($0, O_RDWR | O_NOCTTY | O_CLOEXEC) }
         guard slave >= 0 else {
             let code = errno
             close(master)
-            throw PTYError.system("open(\(String(cString: name)))", code)
+            throw PTYError.system("open(\(name))", code)
         }
 
         var actions: posix_spawn_file_actions_t?
