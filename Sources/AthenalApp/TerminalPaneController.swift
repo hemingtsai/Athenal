@@ -257,12 +257,15 @@ final class TerminalPaneController: NSViewController,
 
     func terminalDidClose(processAlive: Bool) {
         // Ghostty asks to close the view when the user presses a key on the
-        // exited-terminal overlay. That acknowledgement ends and removes the
-        // Session instead of silently moving it to the Sidebar background.
-        // A live process is never closed by this path because Athenal owns
-        // view lifecycle.
+        // exited-terminal overlay. A local exited Session is ended immediately;
+        // a remote connection only detaches its view so tmux stays reconnectable.
+        // A live process is never closed by this path.
         guard !processAlive, !requestedExitCleanup else { return }
         requestedExitCleanup = true
         onExitAcknowledged?()
+    }
+
+    func resetExitCleanupRequest() {
+        requestedExitCleanup = false
     }
 }

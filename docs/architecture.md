@@ -97,10 +97,11 @@ Session Host (one process per logged-in user)
   descriptor and clears it after reaping the child. End and Host shutdown only
   signal processes that have not been reaped, so a recycled PID cannot receive
   a stale signal. Views receive the exit and become read-only.
-- Acknowledging the exited-terminal overlay ends the Session through the same
-  Host end path instead of detaching only its view; its panes, Session record,
-  and local snapshot are removed. Close View and the pane-header close button
-  remain detach-only actions.
+- Acknowledging the exited-terminal overlay for an exited local Session ends it
+  through the Host end path; its panes, Session record, and local snapshot are
+  removed. A remote disconnect only detaches that view, preserving its tmux
+  Session for reconnect. Close View and the pane-header close button remain
+  detach-only actions.
 - Remote working-directory queries run off the Host connection thread under a
   five-second hard timeout. The SSH query also enables server-alive probing so
   an established but unresponsive connection cannot hold up input, resize, or

@@ -88,9 +88,10 @@ pane title, or through File → Rename Session…. Screens can be renamed
 independently by double-clicking a Sidebar Screen row or Screen tab, from the
 Screen context menu, or through File → Rename Screen…. Closing a Screen or its
 × ends the Session(s) shown in that Screen and closes every view of them; Close
-View removes only that pane view. Acknowledging Ghostty's
-exited-terminal overlay (press any key to exit) ends and removes that Session
-instead of moving it to Background. Deleting a Workspace ends all of its Sessions after
+View removes only that pane view. Acknowledging Ghostty's exited-terminal
+overlay for an exited local Session ends and removes it instead of moving it to
+Background; a disconnected remote view detaches but keeps its tmux Session
+reconnectable. Deleting a Workspace ends all of its Sessions after
 confirmation; Sessions not shown in a Screen appear in the Background group.
 The menu-bar Daemon shows Workspace, Session, running, and unread counts;
 lists Workspaces and Sessions for direct opening; and opens Quick Open through

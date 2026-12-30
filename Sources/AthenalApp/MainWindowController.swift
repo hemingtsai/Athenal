@@ -430,13 +430,23 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let self, self.model.activePaneID == pane.id else { return }
             self.updateStatusBar()
         }
-        controller.onExitAcknowledged = { [weak self] in
+        controller.onExitAcknowledged = { [weak self, weak controller] in
             guard let self else { return }
-            Task { @MainActor [weak self] in
+            guard let summary = self.model.session(pane.sessionID),
+                  summary.sshTarget == nil
+            else {
+                // A remote connection ending is not proof that its tmux
+                // Session ended. Detach only the view so it stays reconnectable;
+                // killing it still requires the explicit End Session action.
+                self.model.closePane(pane.id)
+                return
+            }
+            Task { @MainActor [weak self, weak controller] in
                 guard let self else { return }
                 do {
                     try await self.model.endSession(pane.sessionID)
                 } catch {
+                    controller?.resetExitCleanupRequest()
                     self.presentError(error.localizedDescription)
                 }
             }
