@@ -141,4 +141,46 @@ final class HostLifecycleTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(try store.loadAll().isEmpty)
     }
+
+    func testEndDoesNotDeadlockWhenChildClosesPTYBeforeExiting() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("athenal-reap-test-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = try buildPTYHelper(in: directory)
+        let previousHelper = getenv("ATHENAL_PTY_EXEC").map { String(cString: $0) }
+        setenv("ATHENAL_PTY_EXEC", helper.path, 1)
+        defer {
+            if let previousHelper {
+                setenv("ATHENAL_PTY_EXEC", previousHelper, 1)
+            } else {
+                unsetenv("ATHENAL_PTY_EXEC")
+            }
+        }
+
+        let store = LocalSessionSnapshotStore(directoryURL: directory.appendingPathComponent("Snapshots"))
+        let socket = directory.appendingPathComponent("host.sock")
+        let server = try HostServer(socketPath: socket.path, snapshotStore: store)
+        server.start()
+        defer { server.stop() }
+        let client = try HostClient(path: socket.path, requestTimeout: 1)
+        defer { client.close() }
+
+        let id = UUID()
+        _ = try await client.createSession(
+            id: id,
+            cwd: directory.path,
+            shell: "/bin/sh",
+            arguments: ["-c", "exec </dev/null >/dev/null 2>&1; sleep 30"],
+        )
+        // Let the reader hit EOF and wait for the still-running shell while
+        // holding no processLock.
+        try await Task.sleep(for: .milliseconds(350))
+
+        let started = Date()
+        try await client.endSession(id.uuidString)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.0)
+        let remaining = try await client.listSessions()
+        XCTAssertTrue(remaining.isEmpty)
+    }
 }

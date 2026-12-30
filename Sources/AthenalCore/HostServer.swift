@@ -1281,7 +1281,10 @@ public final class HostServer: @unchecked Sendable {
                 lock.lock()
                 guard sessions[session.id] === session else {
                     lock.unlock()
-                    return
+                    // The Session was ended while output was still arriving.
+                    // Keep draining and, crucially, fall through to reaping
+                    // after EOF instead of returning with a live child.
+                    continue
                 }
                 session.journal.append(data)
                 let wasTruncated = session.journalTruncated
@@ -1350,13 +1353,31 @@ public final class HostServer: @unchecked Sendable {
             }
         }
 
-        var status: Int32 = 0
-        session.processLock.lock()
-        var waited: pid_t
+        var waitInfo = siginfo_t()
+        var waitResult: Int32
         repeat {
-            waited = waitpid(pty.pid, &status, 0)
-        } while waited < 0 && errno == EINTR
-        if waited == pty.pid || (waited < 0 && errno == ECHILD) {
+            waitResult = waitid(
+                P_PID,
+                id_t(pty.pid),
+                &waitInfo,
+                WEXITED | WNOWAIT,
+            )
+        } while waitResult < 0 && errno == EINTR
+
+        var status: Int32 = 0
+        var waited: pid_t
+        session.processLock.lock()
+        if waitResult == 0 {
+            repeat {
+                waited = waitpid(pty.pid, &status, WNOHANG)
+            } while waited < 0 && errno == EINTR
+        } else {
+            waited = -1
+        }
+        if waited == pty.pid
+            || (waited < 0 && errno == ECHILD)
+            || (waitResult < 0 && errno == ECHILD)
+        {
             session.processReaped = true
         }
         session.processLock.unlock()
