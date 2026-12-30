@@ -36,4 +36,38 @@ final class TerminalJournalTailTests: XCTestCase {
         XCTAssertFalse(result.truncated)
         XCTAssertEqual(result.data, data)
     }
+
+    func testTrimPreservesUTF8OnlyTailInsteadOfDiscardingIt() {
+        let prefix = TerminalJournalTail.resetPrefix
+        let data = Data(String(repeating: "界", count: 200).utf8)
+        let result = TerminalJournalTail.trim(data, maxBytes: prefix.count + 30)
+
+        XCTAssertTrue(result.truncated)
+        XCTAssertGreaterThan(result.data.count, prefix.count)
+        let tail = result.data.dropFirst(prefix.count)
+        XCTAssertNotNil(String(data: Data(tail), encoding: .utf8))
+        XCTAssertLessThanOrEqual(result.data.count, prefix.count + 30)
+    }
+
+    func testTrimPreservesTailOfUnterminatedControlString() {
+        let prefix = TerminalJournalTail.resetPrefix
+        let data = Data(("\u{001B}]0;" + String(repeating: "X", count: 200)).utf8)
+        let result = TerminalJournalTail.trim(data, maxBytes: prefix.count + 20)
+
+        XCTAssertTrue(result.truncated)
+        XCTAssertEqual(result.data.count, prefix.count + 20)
+        XCTAssertEqual(result.data.dropFirst(prefix.count), Data(repeating: UInt8(ascii: "X"), count: 20))
+    }
+
+    func testTrimHandlesNonZeroStartIndexDataSlice() {
+        let prefix = TerminalJournalTail.resetPrefix
+        let full = Data(("A" + String(repeating: "B", count: 200)).utf8)
+        let slice = full[50...]
+        XCTAssertGreaterThan(slice.startIndex, 0)
+        let result = TerminalJournalTail.trim(slice, maxBytes: prefix.count + 10)
+
+        XCTAssertTrue(result.truncated)
+        XCTAssertEqual(result.data.count, prefix.count + 10)
+        XCTAssertTrue(result.data.dropFirst(prefix.count).allSatisfy { $0 == UInt8(ascii: "B") })
+    }
 }

@@ -10,23 +10,28 @@ enum TerminalJournalTail {
         let prefix = resetPrefix.prefix(max(0, maxBytes))
         let tailBudget = max(0, maxBytes - prefix.count)
         let desiredDrop = data.count - tailBudget
+        let bytes = [UInt8](data)
 
         var state = ParserState.ground
-        var index = 0
         var cut: Int?
-        for byte in data {
-            if index >= desiredDrop, state == .ground, byte < 0x80 {
+        for (index, byte) in bytes.enumerated() {
+            if index >= desiredDrop, state == .ground, (byte & 0xC0) != 0x80 {
                 cut = index
                 break
             }
             state = state.next(byte)
-            index += 1
+        }
+        if cut == nil {
+            // An unterminated control string can leave the parser out of
+            // ground state for the rest of a large history. Preserve the newest
+            // bytes at a UTF-8 scalar boundary rather than discarding all of
+            // them; the reset prefix makes replay start from ground state.
+            cut = bytes[desiredDrop...].firstIndex { ($0 & 0xC0) != 0x80 }
         }
 
         var output = Data(prefix)
         if let cut {
-            let tail = data.subdata(in: cut ..< data.count)
-            output.append(tail.prefix(tailBudget))
+            output.append(contentsOf: bytes[cut...].prefix(tailBudget))
         }
         return (output, true)
     }
