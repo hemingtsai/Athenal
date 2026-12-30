@@ -19,6 +19,7 @@
 "%d workspaces" = "%d workspaces";
 "%dm %ds" = "%dm %ds";
 "A snapshot requires a UUID session id." = "A snapshot requires a UUID session id.";
+"A snapshot uses metadata version %d, but this app supports up to version %d." = "A snapshot uses metadata version %d, but this app supports up to version %d.";
 "About Athenal" = "About Athenal";
 "Add profile" = "Add profile";
 "Add remote runner" = "Add remote runner";

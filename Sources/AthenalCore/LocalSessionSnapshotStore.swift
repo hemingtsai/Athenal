@@ -60,10 +60,17 @@ public struct LocalSessionSnapshot: Sendable, Equatable {
 
 public enum LocalSessionSnapshotError: Error, LocalizedError {
     case invalidSessionID
+    case newerMetadataVersion(found: Int, supported: Int)
 
     public var errorDescription: String? {
         switch self {
         case .invalidSessionID: AthenalL10n.tr("A snapshot requires a UUID session id.")
+        case let .newerMetadataVersion(found, supported):
+            AthenalL10n.fmt(
+                "A snapshot uses metadata version %d, but this app supports up to version %d.",
+                found,
+                supported,
+            )
         }
     }
 }
@@ -152,6 +159,19 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
             throw LocalSessionSnapshotError.invalidSessionID
         }
         try ensureDirectoryLocked()
+        recoverPreviousPairIfNeededLocked(sessionID: snapshot.sessionID)
+        let existingMetaURL = metadataURL(for: snapshot.sessionID)
+        for url in [existingMetaURL, previousMetadataURL(for: snapshot.sessionID)] {
+            if let metaData = try? Data(contentsOf: url),
+               let version = try? metadataVersion(in: metaData),
+               version > Self.metadataVersion
+            {
+                throw LocalSessionSnapshotError.newerMetadataVersion(
+                    found: version,
+                    supported: Self.metadataVersion,
+                )
+            }
+        }
 
         var limited = snapshot
         if limited.journal.count > currentLimits.perSessionBytes {
@@ -185,10 +205,23 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
         let metadataData = try JSONEncoder().encode(metadata)
         let dataURL = binaryURL(for: limited.sessionID)
         let metaURL = metadataURL(for: limited.sessionID)
+        let previousDataURL = previousBinaryURL(for: limited.sessionID)
+        let previousMetaURL = previousMetadataURL(for: limited.sessionID)
+        try? fileManager.removeItem(at: previousDataURL)
+        try? fileManager.removeItem(at: previousMetaURL)
+        if fileManager.fileExists(atPath: dataURL.path),
+           fileManager.fileExists(atPath: metaURL.path)
+        {
+            try fileManager.copyItem(at: metaURL, to: previousMetaURL)
+            try fileManager.copyItem(at: dataURL, to: previousDataURL)
+            setPermissionsLocked(previousMetaURL)
+            setPermissionsLocked(previousDataURL)
+        }
         try limited.journal.write(to: dataURL, options: .atomic)
         try metadataData.write(to: metaURL, options: .atomic)
         setPermissionsLocked(dataURL)
         setPermissionsLocked(metaURL)
+        removePreviousPairLocked(sessionID: limited.sessionID)
         return try pruneLocked(now: now)
     }
 
@@ -275,6 +308,19 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
         directoryURL.appendingPathComponent("\(sessionID).json")
     }
 
+    private func previousBinaryURL(for sessionID: String) -> URL {
+        binaryURL(for: sessionID).appendingPathExtension("previous")
+    }
+
+    private func previousMetadataURL(for sessionID: String) -> URL {
+        metadataURL(for: sessionID).appendingPathExtension("previous")
+    }
+
+    private func removePreviousPairLocked(sessionID: String) {
+        try? fileManager.removeItem(at: previousBinaryURL(for: sessionID))
+        try? fileManager.removeItem(at: previousMetadataURL(for: sessionID))
+    }
+
     private func removeFilesLocked(sessionID: String) throws {
         let dataURL = binaryURL(for: sessionID)
         let metaURL = metadataURL(for: sessionID)
@@ -283,6 +329,118 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
         }
         if fileManager.fileExists(atPath: metaURL.path) {
             try fileManager.removeItem(at: metaURL)
+        }
+    }
+
+    private struct LoadedPair {
+        let metadata: Metadata
+        let data: Data?
+        let dataBytes: Int
+    }
+
+    private enum PairInspection {
+        case valid(LoadedPair)
+        case unknownVersion(Int)
+        case invalid
+        case unreadable
+    }
+
+    private func inspectPairLocked(
+        sessionID: String,
+        metaURL: URL,
+        dataURL: URL,
+        loadPayload: Bool,
+    ) -> PairInspection {
+        guard let metaData = try? Data(contentsOf: metaURL),
+              let version = try? metadataVersion(in: metaData)
+        else { return .invalid }
+        guard version >= 1, version <= Self.metadataVersion else {
+            return .unknownVersion(version)
+        }
+        guard let metadata = try? JSONDecoder().decode(Metadata.self, from: metaData),
+              metadata.sessionID == sessionID
+        else { return .invalid }
+
+        let data: Data?
+        let dataBytes: Int
+        if loadPayload {
+            guard fileManager.fileExists(atPath: dataURL.path) else { return .invalid }
+            guard let loaded = try? Data(contentsOf: dataURL) else { return .unreadable }
+            data = loaded
+            dataBytes = loaded.count
+        } else {
+            guard let values = try? dataURL.resourceValues(forKeys: [.fileSizeKey]),
+                  let size = values.fileSize
+            else { return .invalid }
+            data = nil
+            dataBytes = size
+        }
+        if let data {
+            guard metadata.journalBytes == data.count,
+                  metadata.journalDigest.map({ $0 == Self.digest(data) }) ?? true
+            else { return .invalid }
+        } else if metadata.journalBytes != dataBytes {
+            return .invalid
+        }
+        return .valid(LoadedPair(metadata: metadata, data: data, dataBytes: dataBytes))
+    }
+
+    private func recoverPreviousPairIfNeededLocked(sessionID: String) {
+        let previousDataURL = previousBinaryURL(for: sessionID)
+        let previousMetaURL = previousMetadataURL(for: sessionID)
+        guard fileManager.fileExists(atPath: previousDataURL.path)
+            || fileManager.fileExists(atPath: previousMetaURL.path)
+        else { return }
+
+        switch inspectPairLocked(
+            sessionID: sessionID,
+            metaURL: metadataURL(for: sessionID),
+            dataURL: binaryURL(for: sessionID),
+            loadPayload: true,
+        ) {
+        case .valid:
+            removePreviousPairLocked(sessionID: sessionID)
+            return
+        case .unknownVersion, .unreadable:
+            return
+        case .invalid:
+            break
+        }
+
+        guard case .valid = inspectPairLocked(
+            sessionID: sessionID,
+            metaURL: previousMetaURL,
+            dataURL: previousDataURL,
+            loadPayload: true,
+        ) else {
+            quarantineFileLocked(previousMetaURL)
+            quarantineFileLocked(previousDataURL)
+            return
+        }
+
+        quarantinePairLocked(sessionID: sessionID)
+        do {
+            try fileManager.copyItem(
+                at: previousDataURL,
+                to: binaryURL(for: sessionID),
+            )
+            try fileManager.copyItem(
+                at: previousMetaURL,
+                to: metadataURL(for: sessionID),
+            )
+            setPermissionsLocked(binaryURL(for: sessionID))
+            setPermissionsLocked(metadataURL(for: sessionID))
+            removePreviousPairLocked(sessionID: sessionID)
+        } catch {
+            // Leave the previous copy in place for the next retry.
+        }
+    }
+
+    private func recoverPreviousPairsLocked(names: [String]) {
+        for name in names where name.hasSuffix(".json.previous") {
+            let sessionID = String(name.dropLast(".json.previous".count))
+            guard UUID(uuidString: sessionID) != nil else { continue }
+            recoverPreviousPairIfNeededLocked(sessionID: sessionID)
         }
     }
 
@@ -296,8 +454,12 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
     }
 
     private func entriesLocked(validatePayloads: Bool = false) throws -> [Entry] {
-        guard let names = try? fileManager.contentsOfDirectory(atPath: directoryURL.path) else {
+        guard var names = try? fileManager.contentsOfDirectory(atPath: directoryURL.path) else {
             return []
+        }
+        recoverPreviousPairsLocked(names: names)
+        if let refreshed = try? fileManager.contentsOfDirectory(atPath: directoryURL.path) {
+            names = refreshed
         }
         var entries: [Entry] = []
         var knownBinaryNames = Set<String>()
@@ -307,65 +469,32 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
             guard UUID(uuidString: sessionID) != nil else { continue }
             let metaURL = metadataURL(for: sessionID)
             let dataURL = binaryURL(for: sessionID)
-            guard let metaData = try? Data(contentsOf: metaURL),
-                  let version = try? metadataVersion(in: metaData)
-            else {
-                quarantinePairLocked(sessionID: sessionID)
-                continue
-            }
-            guard version >= 1, version <= Self.metadataVersion else {
-                // Unknown metadata versions are left in place future updates
-                // may restore them. Do not count or prune them as current.
-                knownBinaryNames.insert("\(sessionID).bin")
-                continue
-            }
-            guard let metadata = try? JSONDecoder().decode(Metadata.self, from: metaData),
-                  metadata.sessionID == sessionID
-            else {
-                // Keep unreadable pairs for manual recovery instead of
-                // silently deleting history.
-                quarantinePairLocked(sessionID: sessionID)
-                continue
-            }
-            let data: Data?
-            let dataBytes: Int
-            if validatePayloads {
-                guard let loaded = try? Data(contentsOf: dataURL) else {
-                    // A transient read error is not evidence of corruption.
-                    knownBinaryNames.insert("\(sessionID).bin")
-                    continue
-                }
-                data = loaded
-                dataBytes = loaded.count
-            } else {
-                guard let values = try? dataURL.resourceValues(forKeys: [.fileSizeKey]),
-                      let size = values.fileSize
-                else {
-                    quarantinePairLocked(sessionID: sessionID)
-                    continue
-                }
-                data = nil
-                dataBytes = size
-            }
-            let digestMatches: Bool
-            if let data {
-                digestMatches = metadata.journalDigest.map { $0 == Self.digest(data) } ?? true
-            } else {
-                digestMatches = true
-            }
-            guard metadata.journalBytes == dataBytes, digestMatches else {
-                quarantinePairLocked(sessionID: sessionID)
-                continue
-            }
-            knownBinaryNames.insert("\(sessionID).bin")
-            entries.append(Entry(
+            switch inspectPairLocked(
                 sessionID: sessionID,
-                metadata: metadata,
-                dataURL: dataURL,
                 metaURL: metaURL,
-                dataBytes: dataBytes,
-                payload: data,
-            ))
+                dataURL: dataURL,
+                loadPayload: validatePayloads,
+            ) {
+            case let .valid(pair):
+                knownBinaryNames.insert("\(sessionID).bin")
+                entries.append(Entry(
+                    sessionID: sessionID,
+                    metadata: pair.metadata,
+                    dataURL: dataURL,
+                    metaURL: metaURL,
+                    dataBytes: pair.dataBytes,
+                    payload: pair.data,
+                ))
+            case .unknownVersion:
+                // Unknown metadata versions are left in place so future
+                // updates may restore them. Do not count or prune them.
+                knownBinaryNames.insert("\(sessionID).bin")
+            case .unreadable:
+                // A transient read error is not corruption; keep the pair.
+                knownBinaryNames.insert("\(sessionID).bin")
+            case .invalid:
+                quarantinePairLocked(sessionID: sessionID)
+            }
         }
         // Orphan payloads without usable metadata are never listed, but are
         // preserved in the recovery directory rather than deleted.

@@ -19,6 +19,7 @@
 "%d workspaces" = "%d 个工作区";
 "%dm %ds" = "%d 分 %d 秒";
 "A snapshot requires a UUID session id." = "快照需要 UUID 会话 ID。";
+"A snapshot uses metadata version %d, but this app supports up to version %d." = "快照元数据版本为 %d，但此应用最高支持版本 %d。";
 "About Athenal" = "关于 Athenal";
 "Add profile" = "添加配置";
 "Add remote runner" = "添加远程运行器";

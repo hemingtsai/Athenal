@@ -157,6 +157,59 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: dataURL.path))
     }
 
+    func testInterruptedReplacementRecoversPreviousCompletePair() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalSessionSnapshotStore(directoryURL: directory)
+        let old = snapshot(journal: Data("old complete screen".utf8))
+        _ = try store.save(old, now: now)
+        let dataURL = directory.appendingPathComponent("\(old.sessionID).bin")
+        let metaURL = directory.appendingPathComponent("\(old.sessionID).json")
+        let previousDataURL = directory.appendingPathComponent("\(old.sessionID).bin.previous")
+        let previousMetaURL = directory.appendingPathComponent("\(old.sessionID).json.previous")
+        try FileManager.default.copyItem(at: dataURL, to: previousDataURL)
+        try FileManager.default.copyItem(at: metaURL, to: previousMetaURL)
+        try Data("new partial payload".utf8).write(to: dataURL, options: .atomic)
+
+        let loaded = try XCTUnwrap(try store.loadAll(now: now).first)
+        XCTAssertEqual(loaded, old)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previousDataURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previousMetaURL.path))
+        let recovered = try FileManager.default.contentsOfDirectory(
+            at: directory.appendingPathComponent("Recovery"),
+            includingPropertiesForKeys: nil,
+        )
+        XCTAssertEqual(recovered.count, 2)
+    }
+
+    func testSaveRefusesToOverwriteFutureVersionMetadata() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalSessionSnapshotStore(directoryURL: directory)
+        let snapshot = snapshot()
+        _ = try store.save(snapshot, now: now)
+        let metaURL = directory.appendingPathComponent("\(snapshot.sessionID).json")
+        let dataURL = directory.appendingPathComponent("\(snapshot.sessionID).bin")
+        var object = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: metaURL)) as? [String: Any],
+        )
+        object["version"] = 99
+        let futureMeta = try JSONSerialization.data(withJSONObject: object)
+        try futureMeta.write(to: metaURL, options: .atomic)
+        let originalPayload = try Data(contentsOf: dataURL)
+
+        XCTAssertThrowsError(try store.save(snapshot, now: now)) { error in
+            guard case let LocalSessionSnapshotError.newerMetadataVersion(found, supported) = error else {
+                XCTFail("Expected newer metadata version error, got \(error)")
+                return
+            }
+            XCTAssertEqual(found, 99)
+            XCTAssertEqual(supported, 1)
+        }
+        XCTAssertEqual(try Data(contentsOf: metaURL), futureMeta)
+        XCTAssertEqual(try Data(contentsOf: dataURL), originalPayload)
+    }
+
     func testRetentionRemovesExpiredSnapshots() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
