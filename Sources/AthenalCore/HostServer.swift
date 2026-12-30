@@ -588,12 +588,15 @@ public final class HostServer: @unchecked Sendable {
         {
             let data = Data((startup + "\n").utf8)
             lock.lock()
-            let output = sessions[id] === session ? session.pty.map { dup($0.masterFD) } : nil
+            let output = sessions[id] === session
+                ? session.pty.map { dup($0.masterFD) }.flatMap { $0 >= 0 ? $0 : nil }
+                : nil
             lock.unlock()
-            guard let output else { return }
-            session.writeQueue.async {
-                defer { close(output) }
-                try? HostSocket.writeAll(fd: output, data: data)
+            if let output {
+                session.writeQueue.async {
+                    defer { close(output) }
+                    try? HostSocket.writeAll(fd: output, data: data)
+                }
             }
         }
 
