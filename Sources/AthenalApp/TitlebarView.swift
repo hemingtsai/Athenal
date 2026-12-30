@@ -137,7 +137,7 @@ final class TitlebarTabView: NSView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
         let rename = NSMenuItem(
-            title: L10n.tr("Rename Session…"),
+            title: L10n.tr("Rename Screen…"),
             action: #selector(renamePressed),
             keyEquivalent: "",
         )

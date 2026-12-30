@@ -155,6 +155,7 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
     public var layout: AthenalLayoutNode
     public var selectedPaneID: UUID?
     public var isExpanded: Bool
+    public var customName: String?
 
     public init(
         id: UUID = UUID(),
@@ -162,12 +163,14 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
         layout: AthenalLayoutNode,
         selectedPaneID: UUID? = nil,
         isExpanded: Bool = true,
+        customName: String? = nil,
     ) {
         self.id = id
         self.panes = panes
         self.layout = layout
         self.selectedPaneID = selectedPaneID ?? panes.first?.id
         self.isExpanded = isExpanded
+        self.customName = customName
     }
 
     public init(
@@ -175,6 +178,7 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
         paneID: UUID = UUID(),
         tabID: UUID = UUID(),
         isExpanded: Bool = true,
+        customName: String? = nil,
     ) {
         let pane = AthenalPane(id: paneID, sessionID: sessionID)
         self.init(
@@ -183,11 +187,12 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
             layout: .pane(pane.id),
             selectedPaneID: pane.id,
             isExpanded: isExpanded,
+            customName: customName,
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, panes, layout, selectedPaneID, isExpanded
+        case id, panes, layout, selectedPaneID, isExpanded, customName
     }
 
     public init(from decoder: Decoder) throws {
@@ -197,6 +202,7 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
         layout = try container.decode(AthenalLayoutNode.self, forKey: .layout)
         selectedPaneID = try container.decodeIfPresent(UUID.self, forKey: .selectedPaneID)
         isExpanded = try container.decodeIfPresent(Bool.self, forKey: .isExpanded) ?? true
+        customName = try container.decodeIfPresent(String.self, forKey: .customName)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -206,6 +212,7 @@ public struct AthenalTab: Codable, Sendable, Equatable, Identifiable {
         try container.encode(layout, forKey: .layout)
         try container.encodeIfPresent(selectedPaneID, forKey: .selectedPaneID)
         try container.encode(isExpanded, forKey: .isExpanded)
+        try container.encodeIfPresent(customName, forKey: .customName)
     }
 
     public var focusedPaneID: UUID? {
@@ -547,7 +554,7 @@ public struct AthenalWorkspace: Codable, Sendable, Equatable, Identifiable {
 /// optional per-Session display titles, local profiles, runners, and settings.
 /// Ended-session snapshots will move to their own bounded store.
 public struct AthenalUIState: Codable, Sendable, Equatable {
-    public static let currentVersion = 8
+    public static let currentVersion = 9
     public var version: Int
     public var workspaces: [AthenalWorkspace]
     public var selectedWorkspaceID: UUID?

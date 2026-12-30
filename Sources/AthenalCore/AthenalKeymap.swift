@@ -63,6 +63,7 @@ public enum AthenalCommandID: String, CaseIterable, Codable, Sendable {
     case newWorkspace
     case deleteWorkspace
     case renameSession
+    case renameScreen
     case closeView
     case closeTab
     case endSession
@@ -110,6 +111,7 @@ public enum AthenalCommands {
         .init(id: .newWorkspace, title: AthenalL10n.tr("New Workspace…"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "n", modifiers: [.command, .shift])),
         .init(id: .deleteWorkspace, title: AthenalL10n.tr("Delete Workspace…"), group: AthenalL10n.tr("Session"), defaultCombo: .unbound),
         .init(id: .renameSession, title: AthenalL10n.tr("Rename Session…"), group: AthenalL10n.tr("Session"), defaultCombo: .unbound),
+        .init(id: .renameScreen, title: AthenalL10n.tr("Rename Screen…"), group: AthenalL10n.tr("Screen"), defaultCombo: .unbound),
         .init(id: .closeView, title: AthenalL10n.tr("Close View"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "w", modifiers: [.command])),
         .init(id: .closeTab, title: AthenalL10n.tr("Close Screen"), group: AthenalL10n.tr("Session"), defaultCombo: .init(key: "w", modifiers: [.command, .option])),
         .init(id: .endSession, title: AthenalL10n.tr("End Session…"), group: AthenalL10n.tr("Session"), defaultCombo: .unbound),

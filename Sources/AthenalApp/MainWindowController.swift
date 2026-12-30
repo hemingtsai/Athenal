@@ -82,7 +82,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         contentView.titlebar.onNewSession = { [weak self] in self?.createNewSession(in: nil) }
         contentView.titlebar.onSelectTab = { [weak self] id in self?.model.selectTab(id) }
         contentView.titlebar.onCloseTab = { [weak self] id in self?.requestCloseTab(id) }
-        contentView.titlebar.onRenameTab = { [weak self] id in self?.renameSession(inTab: id) }
+        contentView.titlebar.onRenameTab = { [weak self] id in self?.renameScreen(inTab: id) }
 
         contentView.sidebar.onSelectWorkspace = { [weak self] id in self?.model.selectWorkspace(id) }
         contentView.sidebar.onToggleWorkspace = { [weak self] id in self?.model.toggleWorkspaceExpanded(id) }
@@ -102,6 +102,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         contentView.sidebar.onDeleteWorkspace = { [weak self] id in self?.promptForDeleteWorkspace(id) }
         contentView.sidebar.onNewSession = { [weak self] id in self?.createNewSession(in: id) }
         contentView.sidebar.onRenameSession = { [weak self] id in self?.promptForRenameSession(id) }
+        contentView.sidebar.onRenameScreen = { [weak self] id in self?.promptForRenameScreen(id) }
         contentView.sidebar.onMoveSession = { [weak self] sessionID, screenID, workspaceID in
             guard let self else { return }
             self.model.moveSession(sessionID, toScreen: screenID, inWorkspace: workspaceID)
@@ -150,6 +151,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func renameSessionAction(_ sender: Any?) {
         renameActiveSession()
+    }
+
+    @objc func renameScreenAction(_ sender: Any?) {
+        guard let screenID = model.activeTabID else { return }
+        promptForRenameScreen(screenID)
     }
 
     @objc func toggleSidebarAction(_ sender: Any?) {
@@ -733,6 +739,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 self.reconnectActiveSession()
             case .renameSession:
                 self.renameActiveSession()
+            case .renameScreen:
+                self.renameScreenAction(nil)
             case .newWorkspace:
                 self.promptForNewWorkspace()
             case .deleteWorkspace:
@@ -835,12 +843,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         confirmEndSessions(sessionIDs)
     }
 
-    private func renameSession(inTab tabID: UUID) {
-        guard let tab = model.tab(withID: tabID),
-              let pane = tab.panes.first(where: { $0.id == tab.focusedPaneID }) ?? tab.panes.first
-        else { return }
+    private func renameScreen(inTab tabID: UUID) {
+        guard model.tab(withID: tabID) != nil else { return }
         model.selectTab(tabID)
-        promptForRenameSession(pane.sessionID)
+        promptForRenameScreen(tabID)
     }
 
     private func confirmEndActiveSession() {
@@ -1079,11 +1085,25 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    private func promptForRenameScreen(_ screenID: UUID) {
+        guard let tab = model.tab(withID: screenID) else { return }
+        promptForName(
+            title: L10n.tr("Rename Screen"),
+            message: L10n.tr("Choose a new name for this screen. Leave empty to use the focused Session name."),
+            defaultValue: model.title(forTab: tab),
+            confirmTitle: L10n.tr("Rename"),
+            allowsEmpty: true,
+        ) { [weak self] name in
+            self?.model.renameScreen(screenID, title: name)
+        }
+    }
+
     private func promptForName(
         title: String,
         message: String,
         defaultValue: String,
         confirmTitle: String,
+        allowsEmpty: Bool = false,
         completion: @escaping (String) -> Void,
     ) {
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
@@ -1100,7 +1120,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty else { return }
+            guard !name.isEmpty || allowsEmpty else { return }
             Task { @MainActor in
                 _ = self
                 completion(name)

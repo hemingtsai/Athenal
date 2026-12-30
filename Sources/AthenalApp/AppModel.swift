@@ -149,6 +149,11 @@ final class AppModel {
     }
 
     func title(forTab tab: AthenalTab) -> String {
+        if let customName = tab.customName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !customName.isEmpty
+        {
+            return customName
+        }
         guard let pane = tab.panes.first(where: { $0.id == tab.focusedPaneID }) ?? tab.panes.first else {
             return L10n.tr("Empty")
         }
@@ -1073,6 +1078,30 @@ final class AppModel {
             guard state.sessionTitles[sessionID] != newTitle else { return }
             state.sessionTitles[sessionID] = newTitle
         }
+        persist()
+        notify()
+    }
+
+    /// Sets an independent display name for one Screen. An empty name clears
+    /// the override and returns the Screen to the focused Session's title.
+    func renameScreen(_ screenID: UUID, title: String) {
+        guard let workspaceIndex = state.workspaces.firstIndex(where: { workspace in
+            workspace.tabs.contains(where: { $0.id == screenID })
+        }),
+              let tabIndex = state.workspaces[workspaceIndex].tabs.firstIndex(where: { $0.id == screenID })
+        else { return }
+        let tab = state.workspaces[workspaceIndex].tabs[tabIndex]
+        let cleaned = title
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\t", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let newName = cleaned.isEmpty ? nil : String(cleaned.prefix(512))
+        guard newName != tab.customName else { return }
+        if let newName, newName == self.title(forTab: tab) {
+            return
+        }
+        state.workspaces[workspaceIndex].tabs[tabIndex].customName = newName
         persist()
         notify()
     }

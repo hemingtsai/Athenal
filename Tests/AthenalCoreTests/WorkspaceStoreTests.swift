@@ -66,7 +66,7 @@ final class WorkspaceStoreTests: XCTestCase {
 
         let loaded = try XCTUnwrap(try store.load())
         let workspace = try XCTUnwrap(loaded.workspaces.first)
-        XCTAssertEqual(loaded.version, 8)
+        XCTAssertEqual(loaded.version, AthenalUIState.currentVersion)
         XCTAssertTrue(loaded.profiles.isEmpty)
         XCTAssertTrue(loaded.settings.notificationsEnabled)
         XCTAssertEqual(loaded.settings.sessionSnapshotRetentionDays, 7)
@@ -76,6 +76,7 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(workspace.tabs.count, 1)
         XCTAssertEqual(workspace.tabs.first?.panes.first?.sessionID, "s2")
         XCTAssertTrue(workspace.tabs.first?.isExpanded ?? false)
+        XCTAssertNil(workspace.tabs.first?.customName)
         XCTAssertEqual(workspace.selectedTabID, workspace.tabs.first?.id)
     }
 
@@ -199,7 +200,7 @@ final class WorkspaceStoreTests: XCTestCase {
         try store.save(state)
         let loaded = try XCTUnwrap(try store.load())
         XCTAssertEqual(loaded.remoteSessions["session-id"], record)
-        XCTAssertEqual(loaded.version, 8)
+        XCTAssertEqual(loaded.version, AthenalUIState.currentVersion)
     }
 
     func testSessionTitleOverridesRoundTrip() throws {
@@ -215,7 +216,25 @@ final class WorkspaceStoreTests: XCTestCase {
         let loaded = try XCTUnwrap(try store.load())
         XCTAssertEqual(loaded.sessionTitles["session-1"], "Build logs")
         XCTAssertEqual(loaded.sessionTitles["session-2"], "生产环境")
-        XCTAssertEqual(loaded.version, 8)
+        XCTAssertEqual(loaded.version, AthenalUIState.currentVersion)
+    }
+
+    func testScreenCustomNameRoundTripAndLegacyDefault() throws {
+        let (store, directory) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let named = AthenalTab(sessionID: "session-1", customName: "Build & Test")
+        let unnamed = AthenalTab(sessionID: "session-2")
+        let state = AthenalUIState(
+            workspaces: [AthenalWorkspace(name: "Work", tabs: [named, unnamed])],
+        )
+        try store.save(state)
+
+        let loaded = try XCTUnwrap(try store.load())
+        let tabs = try XCTUnwrap(loaded.workspaces.first?.tabs)
+        XCTAssertEqual(tabs[0].customName, "Build & Test")
+        XCTAssertNil(tabs[1].customName)
+        XCTAssertEqual(loaded.version, AthenalUIState.currentVersion)
     }
 
     func testReferencedSessionIDsDeduplicateMirroredPanes() {
@@ -257,7 +276,7 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(loaded.workspaces.first?.tabs.first).isExpanded)
         XCTAssertEqual(loaded.runners.last?.accent, .teal)
         XCTAssertNil(loaded.runners.first?.accent)
-        XCTAssertEqual(loaded.version, 8)
+        XCTAssertEqual(loaded.version, AthenalUIState.currentVersion)
     }
 
     func testLeftAndAboveSplitsInsertOnTheCorrectSide() {

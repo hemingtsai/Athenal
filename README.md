@@ -83,10 +83,12 @@ interface, settings, dialogs, Daemon menus, and terminal notifications are
 available in English and Simplified Chinese. Workspace state is owned by the
 Daemon. Local Sessions automatically take the name of their foreground program
 (for example `zsh`, `vim`, or `node`) and can be given a persistent display
-name from the sidebar or Screen context menu, by double-clicking a Session row,
-a split pane title, or a Screen, or through File → Rename Session…. Closing a
-Screen or its × ends the Session(s) shown in that Screen and closes every view
-of them; Close View removes only that pane view. Acknowledging Ghostty's
+name from the Session context menu, by double-clicking a Session row or split
+pane title, or through File → Rename Session…. Screens can be renamed
+independently by double-clicking a Sidebar Screen row or Screen tab, from the
+Screen context menu, or through File → Rename Screen…. Closing a Screen or its
+× ends the Session(s) shown in that Screen and closes every view of them; Close
+View removes only that pane view. Acknowledging Ghostty's
 exited-terminal overlay (press any key to exit) ends and removes that Session
 instead of moving it to Background. Deleting a Workspace ends all of its Sessions after
 confirmation; Sessions not shown in a Screen appear in the Background group.

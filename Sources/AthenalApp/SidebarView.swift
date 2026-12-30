@@ -30,6 +30,15 @@ struct SidebarWorkspaceItem: Equatable {
     let screens: [SidebarScreenItem]
 }
 
+private enum SidebarRowOptics {
+    static let workspaceTitle: CGFloat = 2
+    static let screenTitle: CGFloat = 1
+    static let sessionTitle: CGFloat = 2
+    static let workspaceMonoLabel: CGFloat = -2
+    static let screenMonoLabel: CGFloat = -3.5
+    static let sessionMonoLabel: CGFloat = -4
+}
+
 @MainActor
 class SidebarBaseRowView: NSView {
     var onSelect: (() -> Void)?
@@ -166,7 +175,7 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
         let countWidth = min(countLabel.frame.width, 28)
         countLabel.frame = NSRect(
             x: bounds.width - countWidth - 8,
-            y: (rowHeight - countLabel.frame.height) / 2,
+            y: (rowHeight - countLabel.frame.height) / 2 + SidebarRowOptics.workspaceMonoLabel,
             width: countWidth,
             height: countLabel.frame.height,
         )
@@ -174,7 +183,7 @@ final class SidebarWorkspaceRowView: SidebarBaseRowView {
         let nameX: CGFloat = 28
         nameLabel.frame = NSRect(
             x: nameX,
-            y: (rowHeight - nameLabel.frame.height) / 2,
+            y: (rowHeight - nameLabel.frame.height) / 2 + SidebarRowOptics.workspaceTitle,
             width: max(0, countLabel.frame.minX - nameX - 6),
             height: nameLabel.frame.height,
         )
@@ -226,6 +235,7 @@ final class SidebarScreenRowView: SidebarBaseRowView {
     let workspaceID: UUID
     var onToggle: (() -> Void)?
     var onDropSession: ((String) -> Void)?
+    var onRename: (() -> Void)?
 
     private let isBackground: Bool
     private var isDropTarget = false
@@ -371,7 +381,28 @@ final class SidebarScreenRowView: SidebarBaseRowView {
         if isBackground {
             return
         }
+        if event.clickCount == 2 {
+            onRename?()
+            return
+        }
         super.mouseDown(with: event)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard !isBackground, screenID != nil else { return nil }
+        let menu = NSMenu()
+        let rename = NSMenuItem(
+            title: L10n.tr("Rename Screen…"),
+            action: #selector(renamePressed),
+            keyEquivalent: "",
+        )
+        rename.target = self
+        menu.addItem(rename)
+        return menu
+    }
+
+    @objc private func renamePressed() {
+        onRename?()
     }
 
     override func layout() {
@@ -382,7 +413,7 @@ final class SidebarScreenRowView: SidebarBaseRowView {
         let countWidth = min(countLabel.frame.width, 24)
         countLabel.frame = NSRect(
             x: bounds.width - countWidth - 8,
-            y: (rowHeight - countLabel.frame.height) / 2,
+            y: (rowHeight - countLabel.frame.height) / 2 + SidebarRowOptics.screenMonoLabel,
             width: countWidth,
             height: countLabel.frame.height,
         )
@@ -390,7 +421,7 @@ final class SidebarScreenRowView: SidebarBaseRowView {
         let titleX: CGFloat = isBackground ? 20 : 40
         titleLabel.frame = NSRect(
             x: titleX,
-            y: (rowHeight - titleLabel.frame.height) / 2,
+            y: (rowHeight - titleLabel.frame.height) / 2 + SidebarRowOptics.screenTitle,
             width: max(0, countLabel.frame.minX - titleX - 6),
             height: titleLabel.frame.height,
         )
@@ -554,7 +585,7 @@ final class SidebarSessionRowView: SidebarBaseRowView, NSDraggingSource {
         let runnerWidth = min(runnerLabel.frame.width, 46)
         runnerLabel.frame = NSRect(
             x: bounds.width - runnerWidth - 8,
-            y: (rowHeight - runnerLabel.frame.height) / 2,
+            y: (rowHeight - runnerLabel.frame.height) / 2 + SidebarRowOptics.sessionMonoLabel,
             width: runnerWidth,
             height: runnerLabel.frame.height,
         )
@@ -562,7 +593,7 @@ final class SidebarSessionRowView: SidebarBaseRowView, NSDraggingSource {
         let titleX: CGFloat = 56
         titleLabel.frame = NSRect(
             x: titleX,
-            y: (rowHeight - titleLabel.frame.height) / 2,
+            y: (rowHeight - titleLabel.frame.height) / 2 + SidebarRowOptics.sessionTitle,
             width: max(0, runnerLabel.frame.minX - titleX - 6),
             height: titleLabel.frame.height,
         )
@@ -593,6 +624,7 @@ final class SidebarView: NSView {
     var onDeleteWorkspace: ((UUID) -> Void)?
     var onNewSession: ((UUID) -> Void)?
     var onRenameSession: ((String) -> Void)?
+    var onRenameScreen: ((UUID) -> Void)?
     var onMoveSession: ((String, UUID, UUID) -> Void)?
     var onMoveSessionToCurrentScreen: ((String, UUID) -> Void)?
 
@@ -722,6 +754,7 @@ final class SidebarView: NSView {
                 if let screenID = screen.id {
                     screenRow.onSelect = { [weak self] in self?.onSelectScreen?(screenID) }
                     screenRow.onToggle = { [weak self] in self?.onToggleScreen?(screenID) }
+                    screenRow.onRename = { [weak self] in self?.onRenameScreen?(screenID) }
                     screenRow.onDropSession = { [weak self] sessionID in
                         self?.onMoveSession?(sessionID, screenID, workspace.id)
                     }

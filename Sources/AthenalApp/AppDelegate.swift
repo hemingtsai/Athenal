@@ -49,6 +49,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windowController?.renameSessionAction(sender)
     }
 
+    @objc func renameScreenFromMenu(_ sender: Any?) {
+        windowController?.renameScreenAction(sender)
+    }
+
     @objc func reconnectSessionFromMenu(_ sender: Any?) {
         windowController?.reconnectSessionAction(sender)
     }

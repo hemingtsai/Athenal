@@ -142,10 +142,13 @@ Session Host (one process per logged-in user)
   from the Host's runtime title. The override survives GUI and Daemon restarts,
   is removed when the Session is removed, and falls back to the runtime title
   when absent.
+- A Screen can also carry its own name independent of its Session titles. An
+  empty name falls back to the focused Session's title; the custom name stays
+  with the Screen through splits, focus changes, and relaunches.
 - The workspace document and snapshot metadata carry versions. State version 8
-  adds Runner accent colors and per-Screen expansion state; older documents
-  decode missing accents as neutral and Screens as expanded. Migrations fill
-  newer defaults.
+  adds Runner accent colors and per-Screen expansion state; version 9 adds
+  custom Screen names. Older documents decode missing fields as neutral,
+  expanded, and unnamed. Migrations fill newer defaults.
 - The Daemon keeps a last-known-good backup of the workspace document. A
   corrupt main file is quarantined and the backup is restored automatically;
   documents from a newer Athenal version are rejected without being rewritten.
@@ -191,12 +194,16 @@ The current development tree implements:
   keybinding editor with live shortcut recording, conflict detection, unbinding
   and restore-defaults. General, Profiles, and Runners share aligned label and
   control columns, with flat custom-drawn selectors;
-- persistent Session display names editable from the sidebar or Screen context
-  menu, by double-clicking a Sidebar Session row, a split pane title, or a
-  Screen, or through File → Rename Session…, shown
+- persistent Session display names editable from the Session context menu, by
+  double-clicking a Sidebar Session row or split pane title, or through
+  File → Rename Session…, shown
   consistently in the sidebar, Screen tabs, pane headers, Quick Open, and
   notifications. Without an override, a local Session uses its running
   program's executable name;
+- independent Screen names editable by double-clicking a Sidebar Screen row or
+  titlebar Screen tab, from the Screen context menu, or through
+  File → Rename Screen…. Clearing the name returns the Screen to the focused
+  Session's title;
 - per-Runner accent colors selected from a preset light/dark palette in
   Settings, applied immediately to existing Sessions' pane headers, active
   Screen tab, and Sidebar markers;

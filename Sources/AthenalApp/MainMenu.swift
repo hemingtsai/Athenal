@@ -94,6 +94,13 @@ enum MainMenu {
             settings: settings,
             to: fileMenu,
         )
+        addCommand(
+            .renameScreen,
+            action: #selector(AppDelegate.renameScreenFromMenu(_:)),
+            target: target,
+            settings: settings,
+            to: fileMenu,
+        )
         fileMenu.addItem(.separator())
         addCommand(
             .endSession,

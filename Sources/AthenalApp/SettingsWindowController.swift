@@ -4,7 +4,11 @@ import AppKit
 final class SettingsNavRowView: NSView {
     let title: String
     var isSelected: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            updateLabelAppearance()
+            needsDisplay = true
+            needsLayout = true
+        }
     }
     var onSelect: (() -> Void)?
     private var hovered = false
@@ -66,15 +70,9 @@ final class SettingsNavRowView: NSView {
             bounds.fill()
             AthenalColor.text.setFill()
             NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
-        } else if hovered {
-            AthenalColor.selected.withAlphaComponent(0.5).setFill()
+        } else if hovered || window?.firstResponder === self {
+            AthenalColor.surfaceMuted.setFill()
             bounds.fill()
-        }
-        if window?.firstResponder === self {
-            AthenalColor.text.setStroke()
-            let focus = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
-            focus.lineWidth = 1
-            focus.stroke()
         }
     }
 
@@ -87,6 +85,10 @@ final class SettingsNavRowView: NSView {
             width: max(0, bounds.width - 30),
             height: label.frame.height,
         )
+        updateLabelAppearance()
+    }
+
+    private func updateLabelAppearance() {
         label.font = AthenalFont.serif(size: 13, weight: isSelected ? .medium : .regular)
         label.textColor = isSelected ? AthenalColor.text : AthenalColor.textSecondary
     }
@@ -143,7 +145,7 @@ final class SettingsRootView: FlippedView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        sidebarBackground.color = AthenalColor.surfaceMuted
+        sidebarBackground.color = AthenalColor.background
         addSubview(headerBackground)
         addSubview(headerLabel)
         addSubview(headerHairline)

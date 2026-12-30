@@ -53,6 +53,7 @@
 "Changes save automatically. Only new local sessions use profiles." = "更改会自动保存。配置仅用于新的本地会话。";
 "Changes save automatically. Shortcuts use ⌘, ⌥, or ⌃." = "更改会自动保存。快捷键使用 ⌘、⌥ 或 ⌃。";
 "Choose a local profile for the new session." = "为新会话选择本地配置。";
+"Choose a new name for this screen. Leave empty to use the focused Session name." = "为这个 Screen 选择新名称。留空则使用当前聚焦会话的名称。";
 "Choose a new name for this session." = "为这个会话选择新名称。";
 "Choose a new name for this workspace." = "为这个工作区选择新名称。";
 "Choose where the new session runs. Local sessions use the default profile. Add or edit remote runners in Settings > Runners." = "选择新会话的运行位置。本地会话使用默认配置。可以在“设置 > 运行器”中添加或编辑远程运行器。";
@@ -185,6 +186,8 @@
 "Remove profile" = "移除配置";
 "Remove runner" = "移除运行器";
 "Rename" = "重命名";
+"Rename Screen" = "重命名 Screen";
+"Rename Screen…" = "重命名 Screen…";
 "Rename Session" = "重命名会话";
 "Rename Session…" = "重命名会话…";
 "Rename Workspace" = "重命名工作区";
@@ -199,6 +202,7 @@
 "SSH target" = "SSH 目标";
 "SSH target cannot contain spaces." = "SSH 目标不能包含空格。";
 "SSH target cannot contain whitespace." = "SSH 目标不能包含空白字符。";
+"Screen" = "Screen";
 "Screen %@, %d sessions" = "Screen %@，%d 个会话";
 "Screen: %@" = "Screen：%@";
 "Search" = "搜索";

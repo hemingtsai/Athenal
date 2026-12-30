@@ -53,6 +53,7 @@
 "Changes save automatically. Only new local sessions use profiles." = "Changes save automatically. Only new local sessions use profiles.";
 "Changes save automatically. Shortcuts use ⌘, ⌥, or ⌃." = "Changes save automatically. Shortcuts use ⌘, ⌥, or ⌃.";
 "Choose a local profile for the new session." = "Choose a local profile for the new session.";
+"Choose a new name for this screen. Leave empty to use the focused Session name." = "Choose a new name for this screen. Leave empty to use the focused Session name.";
 "Choose a new name for this session." = "Choose a new name for this session.";
 "Choose a new name for this workspace." = "Choose a new name for this workspace.";
 "Choose where the new session runs. Local sessions use the default profile. Add or edit remote runners in Settings > Runners." = "Choose where the new session runs. Local sessions use the default profile. Add or edit remote runners in Settings > Runners.";
@@ -185,6 +186,8 @@
 "Remove profile" = "Remove profile";
 "Remove runner" = "Remove runner";
 "Rename" = "Rename";
+"Rename Screen" = "Rename Screen";
+"Rename Screen…" = "Rename Screen…";
 "Rename Session" = "Rename Session";
 "Rename Session…" = "Rename Session…";
 "Rename Workspace" = "Rename Workspace";
@@ -199,6 +202,7 @@
 "SSH target" = "SSH target";
 "SSH target cannot contain spaces." = "SSH target cannot contain spaces.";
 "SSH target cannot contain whitespace." = "SSH target cannot contain whitespace.";
+"Screen" = "Screen";
 "Screen %@, %d sessions" = "Screen %@, %d sessions";
 "Screen: %@" = "Screen: %@";
 "Search" = "Search";
