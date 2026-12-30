@@ -490,6 +490,13 @@ final class SidebarSessionRowView: SidebarBaseRowView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            dragStartPoint = nil
+            isDragging = false
+            didDrag = true
+            onRename?()
+            return
+        }
         dragStartPoint = convert(event.locationInWindow, from: nil)
         isDragging = false
         didDrag = false

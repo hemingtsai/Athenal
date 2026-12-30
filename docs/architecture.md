@@ -97,6 +97,10 @@ Session Host (one process per logged-in user)
   descriptor and clears it after reaping the child. End and Host shutdown only
   signal processes that have not been reaped, so a recycled PID cannot receive
   a stale signal. Views receive the exit and become read-only.
+- Acknowledging the exited-terminal overlay ends the Session through the same
+  Host end path instead of detaching only its view; its panes, Session record,
+  and local snapshot are removed. Close View and the pane-header close button
+  remain detach-only actions.
 - Remote working-directory queries run off the Host connection thread under a
   five-second hard timeout. The SSH query also enables server-alive probing so
   an established but unresponsive connection cannot hold up input, resize, or
@@ -188,7 +192,8 @@ The current development tree implements:
   and restore-defaults. General, Profiles, and Runners share aligned label and
   control columns, with flat custom-drawn selectors;
 - persistent Session display names editable from the sidebar or Screen context
-  menu, by double-clicking a Screen, or through File → Rename Session…, shown
+  menu, by double-clicking a Sidebar Session row, a split pane title, or a
+  Screen, or through File → Rename Session…, shown
   consistently in the sidebar, Screen tabs, pane headers, Quick Open, and
   notifications. Without an override, a local Session uses its running
   program's executable name;

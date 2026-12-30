@@ -356,6 +356,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             )
             host.onFocus = { [weak self] in self?.activatePane(pane.id) }
             host.onClose = { [weak self] in self?.model.closePane(pane.id) }
+            host.onRename = { [weak self] in self?.promptForRenameSession(pane.sessionID) }
             host.onDropPane = { [weak self] sourcePaneID, zone in
                 guard let self else { return }
                 switch zone {
@@ -423,8 +424,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             guard let self, self.model.activePaneID == pane.id else { return }
             self.updateStatusBar()
         }
-        controller.onCloseRequest = { [weak self] in
-            self?.model.closePane(pane.id)
+        controller.onExitAcknowledged = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    try await self.model.endSession(pane.sessionID)
+                } catch {
+                    self.presentError(error.localizedDescription)
+                }
+            }
         }
         return controller
     }

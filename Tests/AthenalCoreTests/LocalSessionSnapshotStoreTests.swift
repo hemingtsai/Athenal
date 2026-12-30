@@ -84,7 +84,7 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
             limits: .init(retentionInterval: 3600, totalBytes: 1000, perSessionBytes: 128),
         )
         let snapshot = snapshot(journal: Data((String(repeating: "x", count: 200) + "6789").utf8))
-        try store.save(snapshot, now: now)
+        _ = try store.save(snapshot, now: now)
         let loaded = try XCTUnwrap(try store.loadAll(now: now).first)
         XCTAssertTrue(loaded.journalTruncated)
         XCTAssertTrue(loaded.journal.starts(with: TerminalJournalTail.resetPrefix))
@@ -97,7 +97,7 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = LocalSessionSnapshotStore(directoryURL: directory)
         let snapshot = snapshot()
-        try store.save(snapshot, now: now)
+        _ = try store.save(snapshot, now: now)
         let metaURL = directory.appendingPathComponent("\(snapshot.sessionID).json")
         let dataURL = directory.appendingPathComponent("\(snapshot.sessionID).bin")
         var object = try XCTUnwrap(
@@ -119,7 +119,7 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = LocalSessionSnapshotStore(directoryURL: directory)
         let snapshot = snapshot()
-        try store.save(snapshot, now: now)
+        _ = try store.save(snapshot, now: now)
         let metaURL = directory.appendingPathComponent("\(snapshot.sessionID).json")
         let dataURL = directory.appendingPathComponent("\(snapshot.sessionID).bin")
         var bytes = try Data(contentsOf: dataURL)
@@ -146,8 +146,8 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         )
         let oldID = UUID().uuidString
         let newID = UUID().uuidString
-        try store.save(snapshot(id: oldID, exitAt: now.addingTimeInterval(-10 * 24 * 3600)), now: now)
-        try store.save(snapshot(id: newID, exitAt: now.addingTimeInterval(-1 * 24 * 3600)), now: now)
+        _ = try store.save(snapshot(id: oldID, exitAt: now.addingTimeInterval(-10 * 24 * 3600)), now: now)
+        _ = try store.save(snapshot(id: newID, exitAt: now.addingTimeInterval(-1 * 24 * 3600)), now: now)
 
         let evicted = try store.setLimits(
             .init(retentionInterval: 7 * 24 * 3600, totalBytes: 1000, perSessionBytes: 100),
@@ -168,11 +168,11 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         let first = UUID().uuidString
         let second = UUID().uuidString
         let third = UUID().uuidString
-        try store.save(
+        _ = try store.save(
             snapshot(id: first, exitAt: now.addingTimeInterval(-30), journal: Data(repeating: 66, count: 100)),
             now: now,
         )
-        try store.save(
+        _ = try store.save(
             snapshot(id: second, exitAt: now.addingTimeInterval(-20), journal: Data(repeating: 67, count: 100)),
             now: now,
         )
@@ -189,7 +189,7 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = LocalSessionSnapshotStore(directoryURL: directory)
         let snapshot = snapshot()
-        try store.save(snapshot, now: now)
+        _ = try store.save(snapshot, now: now)
         let metaURL = directory.appendingPathComponent("\(snapshot.sessionID).json")
         try Data("not json".utf8).write(to: metaURL)
         XCTAssertTrue(try store.loadAll(now: now).isEmpty)
@@ -204,7 +204,7 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = LocalSessionSnapshotStore(directoryURL: directory)
         let snapshot = snapshot()
-        try store.save(snapshot, now: now)
+        _ = try store.save(snapshot, now: now)
         try store.remove(sessionID: snapshot.sessionID)
         XCTAssertTrue(try store.loadAll(now: now).isEmpty)
     }

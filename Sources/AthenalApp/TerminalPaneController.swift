@@ -104,12 +104,13 @@ final class TerminalPaneController: NSViewController,
 
     var onCwdChange: ((String) -> Void)?
     var onGridSizeChange: ((Int, Int) -> Void)?
-    var onCloseRequest: (() -> Void)?
+    var onExitAcknowledged: (() -> Void)?
 
     private(set) var columns: Int
     private(set) var rows: Int
     private var attached = false
     private var detached = false
+    private var requestedExitCleanup = false
     private var visible = true
     private var isAuthoritative: Bool
 
@@ -255,11 +256,13 @@ final class TerminalPaneController: NSViewController,
     }
 
     func terminalDidClose(processAlive: Bool) {
-        // Ghostty asks to close the view when the user acknowledges an exited
-        // terminal. Do not let that end the Session; close only this view so
-        // the Session remains available in the sidebar. A live process is
-        // never closed by this path because Athenal owns view lifecycle.
-        guard !processAlive else { return }
-        onCloseRequest?()
+        // Ghostty asks to close the view when the user presses a key on the
+        // exited-terminal overlay. That acknowledgement ends and removes the
+        // Session instead of silently moving it to the Sidebar background.
+        // A live process is never closed by this path because Athenal owns
+        // view lifecycle.
+        guard !processAlive, !requestedExitCleanup else { return }
+        requestedExitCleanup = true
+        onExitAcknowledged?()
     }
 }

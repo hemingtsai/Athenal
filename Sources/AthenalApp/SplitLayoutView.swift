@@ -23,6 +23,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     private var accent: AthenalRunnerAccent?
     var onFocus: (() -> Void)?
     var onClose: (() -> Void)?
+    var onRename: (() -> Void)?
 
     private var hovered = false
     private var trackingArea: NSTrackingArea?
@@ -149,6 +150,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         let point = convert(event.locationInWindow, from: nil)
         if (isFocused || hovered), closeButtonRect.insetBy(dx: -4, dy: -4).contains(point) {
             onClose?()
+        } else if event.clickCount == 2 {
+            onRename?()
         } else {
             onFocus?()
             if allowsDrag {
@@ -256,6 +259,7 @@ final class PaneHostView: NSView {
     private let header: PaneHeaderView?
     var onFocus: (() -> Void)?
     var onClose: (() -> Void)?
+    var onRename: (() -> Void)?
     var onDropPane: ((UUID, PaneDropZone) -> Void)?
     private let dropOverlay = PaneDropOverlayView()
     private var activeDropZone: PaneDropZone?
@@ -293,6 +297,7 @@ final class PaneHostView: NSView {
         if let header {
             header.onFocus = { [weak self] in self?.onFocus?() }
             header.onClose = { [weak self] in self?.onClose?() }
+            header.onRename = { [weak self] in self?.onRename?() }
             addSubview(header)
         }
         controller.view.translatesAutoresizingMaskIntoConstraints = true
