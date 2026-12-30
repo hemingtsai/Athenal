@@ -31,6 +31,7 @@ public final class HostClient: @unchecked Sendable {
     private let fd: Int32
     private let state = NSLock()
     private var closed = false
+    private var disconnectNotified = false
     private var pending: [String: CheckedContinuation<HostEvent, Error>] = [:]
     private var attachments: [String: Attachment] = [:]
     private var viewsBySession: [String: Set<String>] = [:]
@@ -60,18 +61,8 @@ public final class HostClient: @unchecked Sendable {
             state.unlock()
             return
         }
-        closed = true
-        let callbacks = Array(pending.values)
-        pending.removeAll()
-        attachments.removeAll()
-        viewsBySession.removeAll()
         state.unlock()
-        Darwin.shutdown(fd, SHUT_RDWR)
-        Darwin.close(fd)
-        for continuation in callbacks {
-            continuation.resume(throwing: HostClientError.disconnected)
-        }
-        onDisconnect?(nil)
+        closeSocket(error: nil, closeDescriptor: false)
     }
 
     // MARK: - Control requests
@@ -144,18 +135,7 @@ public final class HostClient: @unchecked Sendable {
             pending[id] = continuation
             state.unlock()
 
-            sendQueue.async { [weak self] in
-                guard let self else { return }
-                self.state.lock()
-                let alive = !self.closed
-                self.state.unlock()
-                guard alive else { return }
-                do {
-                    try HostSocket.writeAll(fd: self.fd, data: frame)
-                } catch {
-                    self.finishWithError(error)
-                }
-            }
+            self.enqueueFrame(frame)
 
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) { [weak self] in
                 guard let self else { return }
@@ -183,14 +163,7 @@ public final class HostClient: @unchecked Sendable {
             session: sessionID,
             view: viewID,
         )) else { return }
-        sendQueue.async { [weak self] in
-            guard let self else { return }
-            do {
-                try HostSocket.writeAll(fd: self.fd, data: frame)
-            } catch {
-                self.finishWithError(error)
-            }
-        }
+        enqueueFrame(frame)
     }
 
     public func detach(viewID: String) {
@@ -206,10 +179,7 @@ public final class HostClient: @unchecked Sendable {
             session: attachment.session,
             view: viewID,
         )) else { return }
-        sendQueue.async { [weak self] in
-            guard let self else { return }
-            try? HostSocket.writeAll(fd: self.fd, data: frame)
-        }
+        enqueueFrame(frame)
     }
 
     public func input(sessionID: String, data: Data) {
@@ -219,14 +189,7 @@ public final class HostClient: @unchecked Sendable {
             session: sessionID,
             data: data,
         )) else { return }
-        sendQueue.async { [weak self] in
-            guard let self else { return }
-            do {
-                try HostSocket.writeAll(fd: self.fd, data: frame)
-            } catch {
-                self.finishWithError(error)
-            }
-        }
+        enqueueFrame(frame)
     }
 
     public func resize(sessionID: String, columns: Int, rows: Int) {
@@ -236,10 +199,7 @@ public final class HostClient: @unchecked Sendable {
             cols: columns,
             rows: rows,
         )) else { return }
-        sendQueue.async { [weak self] in
-            guard let self else { return }
-            try? HostSocket.writeAll(fd: self.fd, data: frame)
-        }
+        enqueueFrame(frame)
     }
 
     public func setTitle(sessionID: String, title: String) {
@@ -260,12 +220,34 @@ public final class HostClient: @unchecked Sendable {
 
     private func sendFireAndForget(_ request: HostRequest) {
         guard let frame = try? HostWire.encode(request) else { return }
+        enqueueFrame(frame)
+    }
+
+    /// Writes own a duplicated descriptor. Only the reader closes the original,
+    /// so a slow or failed write can never race with descriptor reuse.
+    private func enqueueFrame(_ frame: Data) {
+        state.lock()
+        guard !closed else {
+            state.unlock()
+            return
+        }
+        let writeFD = Darwin.dup(fd)
+        state.unlock()
+        guard writeFD >= 0 else {
+            closeSocket(error: HostSocketError.system("dup", errno), closeDescriptor: false)
+            return
+        }
         sendQueue.async { [weak self] in
+            defer { Darwin.close(writeFD) }
             guard let self else { return }
+            self.state.lock()
+            let alive = !self.closed
+            self.state.unlock()
+            guard alive else { return }
             do {
-                try HostSocket.writeAll(fd: self.fd, data: frame)
+                try HostSocket.writeAll(fd: writeFD, data: frame)
             } catch {
-                self.finishWithError(error)
+                self.closeSocket(error: error, closeDescriptor: false)
             }
         }
     }
@@ -310,7 +292,8 @@ public final class HostClient: @unchecked Sendable {
     private func readLoop() {
         var reader = HostFrameReader()
         var buffer = [UInt8](repeating: 0, count: 32 * 1024)
-        defer { finishWithError(nil) }
+        var terminalError: Error?
+        defer { closeSocket(error: terminalError, closeDescriptor: true) }
 
         while true {
             state.lock()
@@ -330,7 +313,7 @@ public final class HostClient: @unchecked Sendable {
                         route(event)
                     }
                 } catch {
-                    finishWithError(error)
+                    terminalError = error
                     return
                 }
             } else if count == 0 {
@@ -401,25 +384,26 @@ public final class HostClient: @unchecked Sendable {
         return views.compactMap { attachments[$0]?.sink }
     }
 
-    private func finishWithError(_ error: Error?) {
+    private func closeSocket(error: Error?, closeDescriptor: Bool) {
         state.lock()
-        let wasClosed = closed
-        guard !wasClosed else {
-            state.unlock()
-            return
-        }
         closed = true
         let callbacks = Array(pending.values)
         pending.removeAll()
         attachments.removeAll()
         viewsBySession.removeAll()
+        let shouldNotify = !disconnectNotified
+        disconnectNotified = true
         state.unlock()
 
         Darwin.shutdown(fd, SHUT_RDWR)
-        Darwin.close(fd)
+        if closeDescriptor {
+            Darwin.close(fd)
+        }
         for continuation in callbacks {
             continuation.resume(throwing: error ?? HostClientError.disconnected)
         }
-        onDisconnect?(error)
+        if shouldNotify {
+            onDisconnect?(error)
+        }
     }
 }

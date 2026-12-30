@@ -44,16 +44,8 @@ public final class DaemonClient: @unchecked Sendable {
             state.unlock()
             return
         }
-        closed = true
-        let waiters = Array(pending.values)
-        pending.removeAll()
         state.unlock()
-
-        shutdown(fd, SHUT_RDWR)
-        Darwin.close(fd)
-        for waiter in waiters {
-            waiter.resume(throwing: DaemonClientError.disconnected)
-        }
+        closeSocket(error: nil, closeDescriptor: false)
     }
 
     public func ping() async throws {
@@ -98,18 +90,7 @@ public final class DaemonClient: @unchecked Sendable {
             pending[id] = continuation
             self.state.unlock()
 
-            sendQueue.async { [weak self] in
-                guard let self else { return }
-                self.state.lock()
-                let alive = !self.closed
-                self.state.unlock()
-                guard alive else { return }
-                do {
-                    try HostSocket.writeAll(fd: self.fd, data: frame)
-                } catch {
-                    self.finishWithError(error)
-                }
-            }
+            self.enqueueFrame(frame)
 
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) { [weak self] in
                 guard let self else { return }
@@ -124,7 +105,8 @@ public final class DaemonClient: @unchecked Sendable {
     private func readLoop() {
         var reader = HostFrameReader()
         var buffer = [UInt8](repeating: 0, count: 32 * 1024)
-        defer { finishWithError(nil) }
+        var terminalError: Error?
+        defer { closeSocket(error: terminalError, closeDescriptor: true) }
 
         while true {
             state.lock()
@@ -144,7 +126,7 @@ public final class DaemonClient: @unchecked Sendable {
                         complete(reply)
                     }
                 } catch {
-                    finishWithError(error)
+                    terminalError = error
                     return
                 }
             } else if count == 0 {
@@ -170,19 +152,44 @@ public final class DaemonClient: @unchecked Sendable {
         }
     }
 
-    private func finishWithError(_ error: Error?) {
+    private func enqueueFrame(_ frame: Data) {
         state.lock()
-        if closed {
+        guard !closed else {
             state.unlock()
             return
         }
+        let writeFD = Darwin.dup(fd)
+        state.unlock()
+        guard writeFD >= 0 else {
+            closeSocket(error: HostSocketError.system("dup", errno), closeDescriptor: false)
+            return
+        }
+        sendQueue.async { [weak self] in
+            defer { Darwin.close(writeFD) }
+            guard let self else { return }
+            self.state.lock()
+            let alive = !self.closed
+            self.state.unlock()
+            guard alive else { return }
+            do {
+                try HostSocket.writeAll(fd: writeFD, data: frame)
+            } catch {
+                self.closeSocket(error: error, closeDescriptor: false)
+            }
+        }
+    }
+
+    private func closeSocket(error: Error?, closeDescriptor: Bool) {
+        state.lock()
         closed = true
         let waiters = Array(pending.values)
         pending.removeAll()
         state.unlock()
 
         shutdown(fd, SHUT_RDWR)
-        Darwin.close(fd)
+        if closeDescriptor {
+            Darwin.close(fd)
+        }
         for waiter in waiters {
             waiter.resume(throwing: error ?? DaemonClientError.disconnected)
         }
