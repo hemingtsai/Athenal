@@ -136,6 +136,27 @@ final class LocalSessionSnapshotStoreTests: XCTestCase {
         XCTAssertEqual(recovered.count, 2)
     }
 
+    func testUnreadablePayloadIsNotDeletedOrQuarantined() throws {
+        let directory = try temporaryDirectory()
+        let store = LocalSessionSnapshotStore(directoryURL: directory)
+        let snapshot = snapshot()
+        let dataURL = directory.appendingPathComponent("\(snapshot.sessionID).bin")
+        let metaURL = directory.appendingPathComponent("\(snapshot.sessionID).json")
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o600],
+                ofItemAtPath: dataURL.path,
+            )
+            try? FileManager.default.removeItem(at: directory)
+        }
+        _ = try store.save(snapshot, now: now)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: dataURL.path)
+
+        XCTAssertTrue(try store.loadAll(now: now).isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: metaURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dataURL.path))
+    }
+
     func testRetentionRemovesExpiredSnapshots() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

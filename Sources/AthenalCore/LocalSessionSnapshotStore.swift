@@ -198,14 +198,11 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
         guard fileManager.fileExists(atPath: directoryURL.path) else {
             return []
         }
-        _ = try pruneLocked(now: now)
-        let entries = try entriesLocked()
+        let validated = try entriesLocked(validatePayloads: true)
+        let entries = prunedLocked(validated, now: now).remaining
         var snapshots: [LocalSessionSnapshot] = []
         for entry in entries {
-            guard let data = try? Data(contentsOf: entry.dataURL) else {
-                removePairLocked(entry)
-                continue
-            }
+            guard let data = entry.payload else { continue }
             var metadata = entry.metadata
             var journal = data
             if journal.count > currentLimits.perSessionBytes {
@@ -278,11 +275,6 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
         directoryURL.appendingPathComponent("\(sessionID).json")
     }
 
-    private func removePairLocked(_ entry: Entry) {
-        try? fileManager.removeItem(at: entry.dataURL)
-        try? fileManager.removeItem(at: entry.metaURL)
-    }
-
     private func removeFilesLocked(sessionID: String) throws {
         let dataURL = binaryURL(for: sessionID)
         let metaURL = metadataURL(for: sessionID)
@@ -300,9 +292,10 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
         let dataURL: URL
         let metaURL: URL
         let dataBytes: Int
+        let payload: Data?
     }
 
-    private func entriesLocked() throws -> [Entry] {
+    private func entriesLocked(validatePayloads: Bool = false) throws -> [Entry] {
         guard let names = try? fileManager.contentsOfDirectory(atPath: directoryURL.path) else {
             return []
         }
@@ -327,13 +320,40 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
                 continue
             }
             guard let metadata = try? JSONDecoder().decode(Metadata.self, from: metaData),
-                  metadata.sessionID == sessionID,
-                  let data = try? Data(contentsOf: dataURL),
-                  metadata.journalBytes == data.count,
-                  metadata.journalDigest.map({ $0 == Self.digest(data) }) ?? true
+                  metadata.sessionID == sessionID
             else {
                 // Keep unreadable pairs for manual recovery instead of
                 // silently deleting history.
+                quarantinePairLocked(sessionID: sessionID)
+                continue
+            }
+            let data: Data?
+            let dataBytes: Int
+            if validatePayloads {
+                guard let loaded = try? Data(contentsOf: dataURL) else {
+                    // A transient read error is not evidence of corruption.
+                    knownBinaryNames.insert("\(sessionID).bin")
+                    continue
+                }
+                data = loaded
+                dataBytes = loaded.count
+            } else {
+                guard let values = try? dataURL.resourceValues(forKeys: [.fileSizeKey]),
+                      let size = values.fileSize
+                else {
+                    quarantinePairLocked(sessionID: sessionID)
+                    continue
+                }
+                data = nil
+                dataBytes = size
+            }
+            let digestMatches: Bool
+            if let data {
+                digestMatches = metadata.journalDigest.map { $0 == Self.digest(data) } ?? true
+            } else {
+                digestMatches = true
+            }
+            guard metadata.journalBytes == dataBytes, digestMatches else {
                 quarantinePairLocked(sessionID: sessionID)
                 continue
             }
@@ -343,7 +363,8 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
                 metadata: metadata,
                 dataURL: dataURL,
                 metaURL: metaURL,
-                dataBytes: data.count,
+                dataBytes: dataBytes,
+                payload: data,
             ))
         }
         // Orphan payloads without usable metadata are never listed, but are
@@ -405,11 +426,11 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
         }
     }
 
-    private func pruneLocked(now: Date) throws -> Set<String> {
-        guard fileManager.fileExists(atPath: directoryURL.path) else {
-            return []
-        }
-        var entries = try entriesLocked()
+    private func prunedLocked(
+        _ input: [Entry],
+        now: Date,
+    ) -> (remaining: [Entry], removed: Set<String>) {
+        var entries = input
         var removed = Set<String>()
 
         let cutoff = now.addingTimeInterval(-currentLimits.retentionInterval)
@@ -430,7 +451,18 @@ public final class LocalSessionSnapshotStore: @unchecked Sendable {
             total -= entry.dataBytes
             index += 1
         }
-        return removed
+        if index > 0 {
+            entries.removeFirst(index)
+        }
+        return (entries, removed)
+    }
+
+    private func pruneLocked(now: Date) throws -> Set<String> {
+        guard fileManager.fileExists(atPath: directoryURL.path) else {
+            return []
+        }
+        let entries = try entriesLocked(validatePayloads: false)
+        return prunedLocked(entries, now: now).removed
     }
 
     private struct Metadata: Codable {
